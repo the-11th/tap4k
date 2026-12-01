@@ -1,0 +1,199 @@
+import {clamp, fmt, section} from './core.js';
+export const palettes = {
+  Orchid: ['#ed88b4', '#ad93f0', '#ad93f0', '#ed88b4'],
+  Glacier: ['#72d6de', '#93aaf6', '#93aaf6', '#72d6de'],
+  Mono: ['#e0dce6', '#a6a3af', '#a6a3af', '#e0dce6']
+};
+function surface(c) {
+  const w = c.clientWidth, h = c.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2);
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+    c.width = Math.round(w * dpr);
+    c.height = Math.round(h * dpr)
+  }
+  const g = c.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return {
+    g, w, h
+  }
+}
+export function waveform(c, peaks, t, duration) {
+  const {g, w, h} = surface(c);
+  g.clearRect(0, 0, w, h);
+  const head = clamp(t / duration, 0, 1) * w, mid = h * .54;
+  g.fillStyle = '#322b35';
+  g.fillRect(0, mid, w, 1);
+  const count = Math.max(1, Math.floor(w / 3.7));
+  for (let i = 0; i < count; i++) {
+    const p = peaks[Math.min(peaks.length - 1, Math.floor(i / count * peaks.length))] || 0,
+          bar = Math.max(2, Math.pow(p, .78) * (h - 9));
+    g.fillStyle = i / count * w <= head ? '#e795b9' : '#756377';
+    g.fillRect(i / count * w, mid - bar * .5, Math.max(1, w / count - 1.3), bar)
+  }
+  g.strokeStyle = '#ffb2d1';
+  g.lineWidth = 1;
+  g.beginPath();
+  g.moveTo(head, .5);
+  g.lineTo(head, h);
+  g.stroke();
+  g.fillStyle = '#ffacd0';
+  g.beginPath();
+  g.moveTo(head - 4, 0);
+  g.lineTo(head + 4, 0);
+  g.lineTo(head, 6);
+  g.fill();
+}
+function velocityMap(p) {
+  if (p._velocity) return p._velocity;
+  const changes = [
+    ...p.points.map(q => [q.t, 1, 0]),
+    ...(p.inherited ?? []).map(a => [+a[0], clamp(-100 / +a[1], .1, 10), 1])
+  ].sort((a, b) => a[0] - b[0] || a[2] - b[2]);
+  let last = 0, sum = 0, speed = 1;
+  const list = [];
+  for (const [t, v] of changes) {
+    sum += (t - last) * speed;
+    list.push({t, sum, v});
+    last = t;
+    speed = v
+  }
+  return p._velocity = list;
+}
+export function geometry(c, s, t) {
+  const w = c.clientWidth, h = c.clientHeight,
+        width = Math.round(Math.min(430, w * (w < 470 ? .72 : .56)) / 4) * 4,
+        left = Math.floor((w - width) / 2), hit = h - 47, scale = (h - 55) / 3300 * s.prefs.speed,
+        vel = s.mode === 'practice' && s.prefs.sv ? velocityMap(s.p) : null;
+  function distance(ms) {
+    if (!vel) return ms;
+    let last = null;
+    for (const v of vel) {
+      if (v.t > ms) break;
+      last = v
+    }
+    return last ? last.sum + (ms - last.t) * last.v : ms
+  }
+  return {
+    w,
+    h,
+    width,
+    left,
+    hit,
+    col: width / 4,
+    y: ms => hit - (distance(ms) - distance(t)) * scale,
+    time: y => t + (hit - y) / scale,
+    scale
+  };
+}
+export function renderGrid(c, s, t) {
+  const {g, w, h} = surface(c), geo = geometry(c, s, t), {left, width, col, hit, y} = geo;
+  const colors = palettes[s.prefs.skin] ?? palettes.Orchid;
+  g.fillStyle = '#101015';
+  g.fillRect(0, 0, w, h);
+  // Tiny construction dots frame the lane ruler without competing with notes.
+  g.fillStyle = '#29242d';
+  for (let yy = 8; yy < h; yy += 13)
+    for (let xx = 7; xx < w; xx += 13)
+      if (xx < left - 45 || xx > left + width + 26) g.fillRect(xx, yy, 1, 1);
+  for (let l = 0; l < 4; l++) {
+    g.fillStyle = ['#211b25', '#1d1a26', '#201b29', '#211a25'][l];
+    g.fillRect(left + l * col, 0, col, h);
+    if (s.pressed.has(l)) {
+      const gr = g.createLinearGradient(0, hit - 110, 0, hit);
+      gr.addColorStop(0, 'transparent');
+      gr.addColorStop(1, colors[l] + '65');
+      g.fillStyle = gr;
+      g.fillRect(left + l * col, hit - 110, col, 110)
+    }
+  }
+  const start = Math.max(0, t - 1200),
+        end = Math.min(
+            s.duration, t + (h / geo.scale) * (s.mode === 'practice' && s.prefs.sv ? 10 : 1) + 900),
+        points = s.p.points;
+  g.font = '10px ui-monospace, monospace';
+  g.textAlign = 'right';
+  let measure = 1;
+  for (let idx = 0; idx < points.length; idx++) {
+    const p = points[idx], next = points[idx + 1]?.t ?? Infinity, stop = Math.min(end, next - .01),
+          displayDiv = s.mode === 'practice' ? 1 : s.prefs.div;
+    const first = Math.ceil((Math.max(start, idx ? p.t : 0) - p.t) / p.beat * displayDiv - 1e-6),
+          last = Math.floor((stop - p.t) / p.beat * displayDiv + 1e-6);
+    for (let j = first; j <= last; j++) {
+      const ms = p.t + j * p.beat / displayDiv, yy = Math.round(y(ms)) + .5;
+      if (yy < 0 || yy > hit + 13) continue;
+      const beat = j % displayDiv === 0, bar = j % (displayDiv * p.meter) === 0;
+      g.fillStyle = bar ? '#625268' : beat ? '#453c4c' : '#2d2733';
+      g.fillRect(
+          left -
+              (bar ? 8 :
+                   beat ? 4 :
+                          0),
+          yy,
+          width +
+              (bar ? 15 :
+                   beat ? 8 :
+                          0),
+          bar ? 1.5 : 1);
+      if (beat) {
+        g.fillStyle = bar ? '#c3afcb' : '#8d8296';
+        g.fillText(
+            bar ? String(measure + Math.floor(j / displayDiv / p.meter)).padStart(3, '0') :
+                  String(((j / displayDiv % p.meter) + p.meter) % p.meter + 1),
+            left - 12, yy + 3)
+      }
+    }
+    if (Number.isFinite(next)) measure += Math.ceil((next - p.t) / p.beat / p.meter);
+  }
+  for (let l = 0; l <= 4; l++) {
+    g.fillStyle = l === 0 || l === 4 ? '#594458' : '#403345';
+    g.fillRect(left + l * col, 0, 1, h)
+  }
+  function note(n, ghost = false) {
+    if (s.mode === 'practice' && s.judged.has(n.id)) return;
+    const yy = y(n.t), tail = n.end == null ? yy : y(n.end);
+    if (tail > hit + 22 || yy < -13) return;
+    const lane = s.mode === 'practice' && s.prefs.mirror ? 3 - n.lane : n.lane;
+    const x = left + lane * col + 5, nw = col - 9, color = colors[lane],
+          head = Math.min(yy, hit + 13);
+    g.globalAlpha = ghost ? .66 : 1;
+    if (n.end != null) {
+      g.fillStyle = color + '42';
+      g.fillRect(x + 2, tail, nw - 4, head - tail);
+      g.fillStyle = color + '8c';
+      g.fillRect(x + 2, tail, 2, head - tail);
+      g.fillRect(x + nw - 4, tail, 2, head - tail);
+      g.fillStyle = color;
+      g.fillRect(x, tail - 2, nw, 5)
+    }
+    g.fillStyle = color + '25';
+    g.fillRect(x - 1, head - 8, nw + 2, 14);
+    g.fillStyle = color;
+    g.beginPath();
+    g.roundRect(x, head - 6, nw, 10, 2);
+    g.fill();
+    g.fillStyle = '#ffffff63';
+    g.fillRect(x + 2, head - 5, nw - 4, 2);
+    if (n.id === s.selected) {
+      g.strokeStyle = '#fff';
+      g.lineWidth = 1.5;
+      g.strokeRect(x - 2, tail - 8, nw + 4, head - tail + 15)
+    }
+    g.globalAlpha = 1;
+  }
+  for (const n of s.p.notes)
+    if (n.id !== s.ghost?.id) note(n);
+  if (s.ghost) note(s.ghost, true);
+  if (s.running === 'record')
+    for (const [lane, ms] of s.pressed) note({lane, t: ms, end: t}, true);
+  g.fillStyle = '#111015';
+  g.fillRect(left, hit + 7, width, h - hit - 7);
+  for (let l = 0; l < 4; l++) {
+    const x = left + col * l;
+    g.fillStyle = colors[l] + '18';
+    g.fillRect(x + 1, hit + 7, col - 1, h - hit - 7);
+    g.fillStyle = colors[l];
+    g.fillRect(x + 1, hit + 2, col - 1, 3)
+  }
+  c.parentNode.style.setProperty('--lane-left', left + 'px');
+  c.parentNode.style.setProperty('--lane-width', width + 'px');
+  return geo;
+}

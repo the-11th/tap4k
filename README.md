@@ -1,0 +1,32 @@
+# Phaseform
+
+Phaseform is a standalone four-key mania mapping studio. It runs on a static HTTPS host and keeps the current song and chart in browser storage. The included track **Violet Horizon** is an original 128 BPM synth composition with an editable demo chart.
+
+## Map a song
+
+1. Choose **Import → Import audio** and select an MP3. The studio estimates the tempo and first grid offset. Listen with the metronome and adjust either value in Inspector if needed. Use the inspector’s three-dot button to add tempo or meter changes.
+2. Click the waveform to choose a starting point. Press **Record**, then play **D F J K**. Brief presses make taps. Longer presses make holds. Simultaneous presses across lanes make chords. Record another pass to add layers. Same-lane collisions leave the existing note intact.
+3. Smart snap considers straight subdivisions from a full beat through a sixteenth of a beat, plus thirds, sixths and twelfths. Turn Smart snap off to lock recording and drawing to the displayed division. An eighth note is half a quarter-note beat. The 1/3 beat grid gives eighth-note triplets.
+4. Use the pencil to place a tap or drag out a hold. The pointer moves notes between lanes and times, or resizes a hold from its far end. Double-click a note for its exact times and hitsound additions. The eraser, Delete, undo and redo support corrections. Scroll the highway to inspect another passage.
+5. Switch to **Playtest** and press **Play**. Press and release holds at the receptor line. Six timing grades, accuracy, combo and a million-point practice score track the run from the selected cursor. Settings include three lane palettes, scroll speed, playback rate, mirrored lanes, one-bar count-in, three hitsound kits, two volume controls, hold threshold and input correction.
+6. **Export map** downloads an .osz package with the song and chart, or a standalone .osu chart. New packages can include the selected studio hitsound. Export before replacing a session or clearing browser storage.
+
+## Compatibility
+
+- Reads four-key mania charts with Mode 3 and CircleSize 4. Import an .osz directly or select a standalone .osu and its matching audio together. Packages containing multiple four-key difficulties offer a chooser.
+- Writes integer millisecond note positions to the four column centers. Holds carry end times. Incoming object flags, hitsound fields, timing-point sample data and inherited velocity points survive editing. The playtest can apply the map’s scroll velocities and custom sample files.
+- Exporting a previously imported package retains its other difficulties, audio and companion files. Unknown chart sections and event data remain in the chart. The studio uses a static cover for supported background images.
+- The browser playtest is a local practice ruleset. Ranked score submission, multiplayer, replay interchange, the full mod and skin systems, storyboard animation and video rendering require the osu! client. ScoreV1-style weights here apply per judged head and tail in the selected practice section. Exact legacy and lazer scoring parity is outside the tested compatibility scope.
+- Tempo analysis estimates one dominant pulse. Silence, rubato, half-time interpretations and changing tempos can need manual timing points. Audio decoding follows browser codec support.
+
+## Local run
+
+Serve the contents of `dist` using `python3 -m http.server 4173 --directory dist` and open [the local studio](http://localhost:4173). The buildless ES modules, worker, sample audio and vendored JSZip library are self-contained. Run `node --test tests/*.test.js` with modern Node.js for the core regression suite.
+
+## Research and hosting
+
+osu!mania maps combine a lane index with an audio timestamp and, for long notes, a release timestamp. Uninherited timing points define a section’s beat period and offset. Editor subdivisions divide that local period. [osu!mania ruleset overview](https://osu.ppy.sh/wiki/en/Game_mode/osu%21mania) · [Beat snap divisors](https://osu.ppy.sh/wiki/en/Client/Beatmap_editor/Beat_snap_divisor) · [.osu format reference](https://osu.ppy.sh/wiki/en/Client/File_formats/osu_%28file_format%29)
+
+Practice uses the classic native-mania timing bands and a wider hold-release window. The scoring weights follow osu!’s published base and bonus scheme. [osu! timing windows](https://github.com/ppy/osu/blob/master/osu.Game.Rulesets.Mania/Scoring/ManiaHitWindows.cs) · [Hold-note handling](https://github.com/ppy/osu/blob/master/osu.Game.Rulesets.Mania/Objects/Drawables/DrawableHoldNoteTail.cs) · [Mania ScoreV1](https://osu.ppy.sh/wiki/en/Gameplay/Score/ScoreV1/osu%21mania)
+
+The ten-agent hosting and architecture plan is in [PLAN.md](PLAN.md). Production publishes the same static directory used for local tests. Only app files are served by the host. File decoding, onset analysis, playback, chart editing, autosave and package generation run on the device.
