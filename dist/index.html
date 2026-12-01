@@ -1,14 +1,79 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101014"><title>Phaseform · Mapping studio</title><link rel="icon" href="./assets/mark.svg"><link rel="stylesheet" href="./style.css"></head><body>
-<header class="top"><div class="brand"><img src="./assets/mark.svg" alt=""><span>Phaseform</span></div><span class="navdivider"></span><nav aria-label="Workspace mode"><button id="editorTab" class="tab active"><i data-i="sliders"></i>Editor</button><button id="playTab" class="tab"><i data-i="game"></i>Playtest</button></nav><div class="topend"><span class="save"><b></b><span id="saveText">Local session</span></span><button class="iconBtn" id="settings" title="Studio settings" aria-label="Studio settings"><i data-i="settings"></i></button></div></header>
-<main><div class="titleline"><div class="headtitle"><h1 id="pageTitle">Mapping studio</h1><span class="badge">4K MANIA</span></div><div class="actions"><button id="importBtn" class="btn"><i data-i="upload"></i>Import</button><button id="exportBtn" class="btn bright"><i data-i="download"></i>Export map</button></div></div>
-<section class="track panel" aria-label="Audio timeline"><img class="cover" id="cover" src="./assets/cover.svg" alt="Violet synthwave landscape album artwork"><div class="trackinfo"><div class="eyebrow"><i data-i="audio"></i> AUDIO TRACK</div><h2 id="trackTitle">Violet Horizon</h2><div class="artist" id="artist">Phaseform</div><div class="tracktags"><span id="demoTag">DEMO</span><span class="filetag" id="format">MP3</span><span id="songDuration">01:00</span></div></div><div class="wavewrap"><div class="wavehead"><span><i data-i="wave"></i>Waveform</span><strong><span id="wTime">00:15</span><em> / </em><span id="wEnd">01:00</span></strong></div><canvas id="wave" aria-label="Seek through song" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="60" aria-valuenow="15"></canvas><div class="waveaxis" id="waveAxis"></div></div></section>
-<div class="workspace"><section class="highway panel"><div class="panelhead"><h2><i class="accent" data-i="lanes"></i><span id="highTitle">Note highway</span></h2><div class="tools" id="toolset"><button class="tool active" data-tool="select" aria-label="Select and move notes" title="Select (V)"><i data-i="cursor"></i></button><button class="tool" data-tool="draw" aria-label="Draw notes" title="Draw notes (B)"><i data-i="pencil"></i></button><button class="tool" data-tool="erase" aria-label="Erase notes" title="Erase notes (E)"><i data-i="eraser"></i></button><b></b><button class="tool" id="undo" title="Undo" aria-label="Undo"><i data-i="undo"></i></button><button class="tool" id="redo" title="Redo" aria-label="Redo"><i data-i="redo"></i></button></div><span id="playBadge" hidden>Practice</span></div>
-<div class="stage"><canvas id="grid" tabindex="0" aria-label="Four lane beatmap editor"></canvas><span class="modechip" id="modechip"><b></b> EDIT MODE</span><span class="stageZoom" id="stageZoom">↓ Downscroll</span><div class="hitfeedback" id="feedback" aria-live="off"></div><div class="keyrow" id="keyrow"></div></div>
-<div class="transport"><button class="iconBtn" id="rewind" aria-label="Return to start" title="Return to start"><i data-i="back"></i></button><button class="btn play" id="play"><i data-i="play"></i><span>Play</span></button><button class="btn record" id="record"><i data-i="record"></i><span>Record</span></button><span class="transportTime" id="preciseTime">00:15.000</span><button class="iconBtn metro" id="metro" aria-label="Toggle metronome" aria-pressed="false" title="Metronome"><i data-i="metro"></i></button></div>
-</section>
-<aside><section class="panel inspector"><div class="panelhead"><h2><i data-i="sliders" class="accent"></i>Inspector</h2><button id="timingMore" class="textIcon" title="Edit timing points" aria-label="Edit timing points"><i data-i="more"></i></button></div><div class="inspectBody"><div class="eyebrow">TIMING</div><div class="pair"><label>Tempo<div class="numberbox"><input id="bpm" type="number" step=".01" min="15" max="999" value="128"><small>BPM</small></div></label><label>Offset<div class="numberbox"><input id="offset" type="number" step="1" value="0"><small>ms</small></div></label></div>
-<div class="rulerule"></div><div class="eyebrow">QUANTIZATION</div><div class="switchrow"><label for="smart">Smart snap</label><button id="smart" role="switch" aria-checked="true" aria-label="Smart snap" class="switch on"><b></b></button></div><label class="gridlabel" for="division">Grid division</label><select id="division"></select><div class="hint" id="snapHint">Snaps to the nearest musical subdivision.</div>
-<div class="rulerule"></div><div class="eyebrow">PLAYFIELD</div><div class="switchrow speed"><label for="speed">Scroll speed</label><output id="speedRead">1.0×</output></div><input id="speed" class="range" type="range" min=".5" max="3" step=".1" value="1"></div></section>
-<section class="panel stats"><div class="eyebrow"><i data-i="chart"></i><span id="statsTitle">MAP OVERVIEW</span></div><div class="statrow"><div><strong id="s1">0</strong><span id="sl1">Notes</span></div><div><strong id="s2">0</strong><span id="sl2">Holds</span></div><div><strong id="s3">4</strong><span id="sl3">Keys</span></div></div></section></aside></div>
-<footer><div><i data-i="keyboard"></i><span><kbd>Space</kbd> Play / pause</span><span><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Lane input</span></div><button id="shortcuts"><i data-i="help"></i> Shortcuts</button></footer></main>
-<dialog id="dialog"><div class="dialoghead"><h2 id="dialogTitle"></h2><button class="iconBtn" id="closeDialog" aria-label="Close dialog"><i data-i="close"></i></button></div><div id="dialogBody"></div></dialog><div id="toast" role="status"></div><input hidden multiple id="fileInput" type="file" accept=".mp3,.wav,.ogg,.m4a,.osu,.osz,audio/*"><script src="./lib/jszip.min.js"></script><script type="module" src="./app.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101014"><title>Phaseform · Beatmap editor</title>
+  <link rel="icon" href="./assets/mark.svg"><link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="./assets/mark.svg" alt=""><span>Phaseform</span></div>
+  <span class="navdivider"></span>
+  <nav aria-label="Game mode">
+    <button id="editorTab" class="tab active">Edit</button><button id="playTab" class="tab">Play</button>
+  </nav>
+  <div class="topend">
+    <span class="save"><b></b><span id="saveText">Local beatmap</span></span>
+    <button id="importBtn" class="btn"><i data-i="upload"></i>Import</button>
+    <button id="exportBtn" class="btn"><i data-i="download"></i>Export</button>
+    <button class="iconBtn" id="settings" title="Settings" aria-label="Settings"><i data-i="settings"></i></button>
+  </div>
+</header>
+<main>
+  <section class="track" aria-label="Current beatmap">
+    <img class="cover" id="cover" src="./assets/cover.svg" alt="Beatmap background">
+    <div class="trackinfo"><div class="trackmode" id="pageTitle">4K / Beatmap editor</div>
+      <h1 id="trackTitle">Violet Horizon</h1><div class="artist"><span id="artist">Phaseform</span> <span class="difficulty" id="difficulty"></span></div>
+    </div>
+    <div class="wavewrap"><div class="wavehead"><span>Timeline</span><strong><span id="wTime">00:15</span><em> / </em><span id="wEnd">01:00</span></strong></div>
+      <canvas id="wave" aria-label="Song timeline" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="60" aria-valuenow="15"></canvas>
+      <div class="waveaxis" id="waveAxis"></div>
+    </div>
+  </section>
+  <div class="workspace">
+    <section class="highway panel">
+      <div class="panelhead">
+        <h2 id="highTitle">Playfield</h2><span id="noteCounts"></span>
+        <div class="tools" id="toolset">
+          <button class="tool active" data-tool="select" aria-label="Select and move notes" title="Select (V)"><i data-i="cursor"></i></button>
+          <button class="tool" data-tool="draw" aria-label="Draw notes" title="Place notes (B)"><i data-i="pencil"></i></button>
+          <button class="tool" data-tool="erase" aria-label="Erase notes" title="Erase notes (E)"><i data-i="eraser"></i></button>
+          <b></b><button class="tool" id="undo" title="Undo" aria-label="Undo"><i data-i="undo"></i></button>
+          <button class="tool" id="redo" title="Redo" aria-label="Redo"><i data-i="redo"></i></button>
+        </div>
+      </div>
+      <div class="stage"><canvas id="grid" tabindex="0" aria-label="Four-key playfield"></canvas>
+        <div id="hud" class="hud" hidden><strong id="hudScore">0000000</strong><span id="hudAccuracy">100.00%</span></div>
+        <div class="judgement"><div id="feedback"></div><div id="combo"></div><small id="hitError"></small></div>
+        <div class="keyrow" id="keyrow"></div>
+      </div>
+      <div class="song-progress" aria-hidden="true"><b id="songProgress"></b></div>
+      <div class="transport">
+        <button class="iconBtn" id="rewind" aria-label="Return to start" title="Return to start"><i data-i="back"></i></button>
+        <button class="btn play" id="play"><i data-i="play"></i><span>Play</span></button>
+        <button class="btn record" id="record"><i data-i="record"></i><span>Record</span></button>
+        <span id="modechip" hidden></span><span class="transportTime" id="preciseTime">00:15.000</span>
+        <button class="iconBtn metro" id="metro" aria-label="Toggle metronome" aria-pressed="false" title="Metronome"><i data-i="metro"></i></button>
+      </div>
+    </section>
+    <aside id="editorControls">
+      <section class="panel inspector">
+        <div class="panelhead"><h2>Timing</h2><button id="timingMore" class="textIcon" title="Edit timing points" aria-label="Edit timing points"><i data-i="sliders"></i></button></div>
+        <div class="inspectBody">
+          <div class="pair"><label>Tempo<div class="numberbox"><input id="bpm" type="number" step=".01" min="15" max="999" value="128"><small>BPM</small></div></label>
+            <label>Beatmap offset<div class="numberbox"><input id="offset" type="number" step="1" value="0"><small>ms</small></div></label></div>
+          <div class="fieldHeading">Timing points</div><div id="pointNav" aria-label="Seek to timing point"></div>
+          <div class="rulerule"></div><div class="switchrow"><label for="smart">Adaptive beat snap</label><button id="smart" role="switch" aria-checked="true" aria-label="Adaptive beat snap" class="switch on"><b></b></button></div>
+          <label class="gridlabel" for="division">Beat snap divisor</label><select id="division"></select>
+          <div class="rulerule"></div><div class="switchrow speed"><label for="speed">Scroll speed</label><output id="speedRead">1.0×</output></div>
+          <input id="speed" class="range" type="range" min=".5" max="3" step=".1" value="1">
+        </div>
+      </section>
+    </aside>
+  </div>
+  <footer><div><span><kbd>Space</kbd> Play / pause</span><span><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Keys</span></div><button id="shortcuts"><i data-i="keyboard"></i> Controls</button></footer>
+</main>
+<dialog id="dialog" aria-labelledby="dialogTitle"><div class="dialoghead"><h2 id="dialogTitle"></h2><button class="iconBtn" id="closeDialog" aria-label="Close dialog"><i data-i="close"></i></button></div><div id="dialogBody"></div></dialog>
+<div id="toast" role="status"></div><input hidden multiple id="fileInput" type="file" accept=".mp3,.wav,.ogg,.m4a,.osu,.osz,audio/*">
+<script src="./lib/jszip.min.js"></script><script type="module" src="./app.js"></script>
+</body></html>

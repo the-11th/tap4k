@@ -32,7 +32,7 @@ export class StudioAudio {
       this.source = null
     }
   }
-  now(eventTime) {
+  outputTime(eventTime) {
     let t = this.ctx.currentTime;
     if (this.ctx.getOutputTimestamp) {
       const stamp = this.ctx.getOutputTimestamp();
@@ -40,7 +40,10 @@ export class StudioAudio {
         t = stamp.contextTime + ((eventTime ?? performance.now()) - stamp.performanceTime) / 1000
     } else if (eventTime)
       t += (eventTime - performance.now()) / 1000;
-    return this.offset + 1000 * (t - this.anchor) * this.rate
+    return t;
+  }
+  now(eventTime) {
+    return this.offset + 1000 * (this.outputTime(eventTime) - this.anchor) * this.rate
   }
   kitBuffer(kit, downbeat = false) {
     const key = kit + (downbeat ? '1' : '0');

@@ -1,15 +1,19 @@
 # Phaseform
 
-Phaseform is a standalone four-key mania mapping studio. It runs on a static HTTPS host and keeps the current song and chart in browser storage. The included track **Violet Horizon** is an original 128 BPM synth composition with an editable demo chart.
+Phaseform is a standalone 4K rhythm game and beatmap editor. It runs on a static HTTPS host and keeps the current song and chart in browser storage. The included track **Violet Horizon** is an original 128 BPM synth composition with an editable demo chart.
 
 ## Map a song
 
-1. Choose **Import → Import audio** and select an MP3. The studio estimates the tempo and first grid offset. Listen with the metronome and adjust either value in Inspector if needed. Use the inspector’s three-dot button to add tempo or meter changes.
+1. Choose **Import → Import audio** and select an MP3. Automatic timing places a timing point at each sustained tempo change. Click a point in **Timing** to seek to it. Use **Edit timing points** to adjust its offset, BPM or beats per bar. **Detect tempo changes** previews a fresh tempo map for an existing song. Applying it supports Undo.
 2. Click the waveform to choose a starting point. Press **Record**, then play **D F J K**. Brief presses make taps. Longer presses make holds. Simultaneous presses across lanes make chords. Record another pass to add layers. Same-lane collisions leave the existing note intact.
-3. Smart snap considers straight subdivisions from a full beat through a sixteenth of a beat, plus thirds, sixths and twelfths. Turn Smart snap off to lock recording and drawing to the displayed division. An eighth note is half a quarter-note beat. The 1/3 beat grid gives eighth-note triplets.
-4. Use the pencil to place a tap or drag out a hold. The pointer moves notes between lanes and times, or resizes a hold from its far end. Double-click a note for its exact times and hitsound additions. The eraser, Delete, undo and redo support corrections. Scroll the highway to inspect another passage.
-5. Switch to **Playtest** and press **Play**. Press and release holds at the receptor line. Six timing grades, accuracy, combo and a million-point practice score track the run from the selected cursor. Settings include three lane palettes, scroll speed, playback rate, mirrored lanes, one-bar count-in, three hitsound kits, two volume controls, hold threshold and input correction.
-6. **Export map** downloads an .osz package with the song and chart, or a standalone .osu chart. New packages can include the selected studio hitsound. Export before replacing a session or clearing browser storage.
+3. Adaptive beat snap considers straight subdivisions from a full beat through a sixteenth of a beat, plus thirds, sixths and twelfths. Turn Adaptive beat snap off to lock recording and drawing to the displayed division. An eighth note is half a quarter-note beat. The 1/3 beat grid gives eighth-note triplets.
+4. Use the pencil to place a tap or drag out a hold. The pointer moves notes between lanes and times, or resizes a hold from its far end. Double-click a note for its exact times and hitsound additions. The eraser, Delete, undo and redo support corrections. Scroll the playfield to inspect another passage.
+5. Switch to **Play** and press **Play**. Press and release holds at the judgement line. Six timing grades, accuracy, combo and a million-point practice score track the run from the selected cursor. Settings include three note skins, scroll speed, playback rate, mirrored lanes, one-bar count-in, three hitsound kits, two volume controls, a long note threshold and universal offset.
+6. **Export** downloads an .osz package with the song and chart, or a standalone .osu chart. New packages can include the selected hitsound. Export before replacing a session or clearing browser storage.
+
+## Universal offset
+
+In **Settings → Audio**, enter a universal offset or choose **Calibrate**. Listen to the two-beat lead-in, tap eight metronome clicks, then apply the suggested millisecond value. A positive offset brings notes earlier relative to the music. A negative value brings them later. This device preference applies to the playfield, judgements, metronome, preview hitsounds and live recording across beatmaps. Beatmap timing points and existing exported note timestamps stay in song time. [osu! universal offset](https://osu.ppy.sh/wiki/en/Offset/Universal_offset)
 
 ## Compatibility
 
@@ -17,7 +21,7 @@ Phaseform is a standalone four-key mania mapping studio. It runs on a static HTT
 - Writes integer millisecond note positions to the four column centers. Holds carry end times. Incoming object flags, hitsound fields, timing-point sample data and inherited velocity points survive editing. The playtest can apply the map’s scroll velocities and custom sample files.
 - Exporting a previously imported package retains its other difficulties, audio and companion files. Unknown chart sections and event data remain in the chart. The studio uses a static cover for supported background images.
 - The browser playtest is a local practice ruleset. Ranked score submission, multiplayer, replay interchange, the full mod and skin systems, storyboard animation and video rendering require the osu! client. ScoreV1-style weights here apply per judged head and tail in the selected practice section. Exact legacy and lazer scoring parity is outside the tested compatibility scope.
-- Tempo analysis estimates one dominant pulse. Silence, rubato, half-time interpretations and changing tempos can need manual timing points. Audio decoding follows browser codec support.
+- Tempo analysis estimates sustained local BPM and beat phase from audio onsets. Short fills, rubato and half-time passages can need manual timing points. Imported beatmaps keep their authored timing unless you explicitly apply a new detection. Audio decoding follows browser codec support.
 
 ## Local run
 

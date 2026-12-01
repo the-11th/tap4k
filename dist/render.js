@@ -16,7 +16,7 @@ function surface(c) {
     g, w, h
   }
 }
-export function waveform(c, peaks, t, duration) {
+export function waveform(c, peaks, t, duration, points = []) {
   const {g, w, h} = surface(c);
   g.clearRect(0, 0, w, h);
   const head = clamp(t / duration, 0, 1) * w, mid = h * .54;
@@ -28,6 +28,16 @@ export function waveform(c, peaks, t, duration) {
           bar = Math.max(2, Math.pow(p, .78) * (h - 9));
     g.fillStyle = i / count * w <= head ? '#e795b9' : '#756377';
     g.fillRect(i / count * w, mid - bar * .5, Math.max(1, w / count - 1.3), bar)
+  }
+  for (const point of points.slice(1)) {
+    const x = Math.round(point.t / duration * w) + .5;
+    g.fillStyle = '#e1b59b';
+    g.fillRect(x, 0, 1, h);
+    g.beginPath();
+    g.moveTo(x, 0);
+    g.lineTo(x + 5, 0);
+    g.lineTo(x, 5);
+    g.fill();
   }
   g.strokeStyle = '#ffb2d1';
   g.lineWidth = 1;
@@ -61,7 +71,8 @@ function velocityMap(p) {
 export function geometry(c, s, t) {
   const w = c.clientWidth, h = c.clientHeight,
         width = Math.round(Math.min(430, w * (w < 470 ? .72 : .56)) / 4) * 4,
-        left = Math.floor((w - width) / 2), hit = h - 47, scale = (h - 55) / 3300 * s.prefs.speed,
+        left = Math.floor((w - width) / 2), hit = h - 47,
+        scale = (h - 55) / (s.mode === 'practice' ? 1350 : 3300) * s.prefs.speed,
         vel = s.mode === 'practice' && s.prefs.sv ? velocityMap(s.p) : null;
   function distance(ms) {
     if (!vel) return ms;
@@ -89,13 +100,8 @@ export function renderGrid(c, s, t) {
   const colors = palettes[s.prefs.skin] ?? palettes.Orchid;
   g.fillStyle = '#101015';
   g.fillRect(0, 0, w, h);
-  // Tiny construction dots frame the lane ruler without competing with notes.
-  g.fillStyle = '#29242d';
-  for (let yy = 8; yy < h; yy += 13)
-    for (let xx = 7; xx < w; xx += 13)
-      if (xx < left - 45 || xx > left + width + 26) g.fillRect(xx, yy, 1, 1);
   for (let l = 0; l < 4; l++) {
-    g.fillStyle = ['#211b25', '#1d1a26', '#201b29', '#211a25'][l];
+    g.fillStyle = ['#1a1920', '#17161e', '#17161e', '#1a1920'][l];
     g.fillRect(left + l * col, 0, col, h);
     if (s.pressed.has(l)) {
       const gr = g.createLinearGradient(0, hit - 110, 0, hit);
@@ -121,7 +127,10 @@ export function renderGrid(c, s, t) {
       const ms = p.t + j * p.beat / displayDiv, yy = Math.round(y(ms)) + .5;
       if (yy < 0 || yy > hit + 13) continue;
       const beat = j % displayDiv === 0, bar = j % (displayDiv * p.meter) === 0;
-      g.fillStyle = bar ? '#625268' : beat ? '#453c4c' : '#2d2733';
+      if (s.mode === 'practice' && !bar) continue;
+      g.fillStyle = bar ? (s.mode === 'practice' ? '#34313b' : '#625268') :
+          beat          ? '#453c4c' :
+                          '#2d2733';
       g.fillRect(
           left -
               (bar ? 8 :
@@ -133,7 +142,7 @@ export function renderGrid(c, s, t) {
                    beat ? 8 :
                           0),
           bar ? 1.5 : 1);
-      if (beat) {
+      if (beat && s.mode === 'edit') {
         g.fillStyle = bar ? '#c3afcb' : '#8d8296';
         g.fillText(
             bar ? String(measure + Math.floor(j / displayDiv / p.meter)).padStart(3, '0') :
@@ -148,7 +157,9 @@ export function renderGrid(c, s, t) {
     g.fillRect(left + l * col, 0, 1, h)
   }
   function note(n, ghost = false) {
-    if (s.mode === 'practice' && s.judged.has(n.id)) return;
+    if (s.mode === 'practice' &&
+        (s.judged.has(n.id) || (s.playFrom != null && n.t < s.playFrom - 2)))
+      return;
     const yy = y(n.t), tail = n.end == null ? yy : y(n.end);
     if (tail > hit + 22 || yy < -13) return;
     const lane = s.mode === 'practice' && s.prefs.mirror ? 3 - n.lane : n.lane;
@@ -165,10 +176,10 @@ export function renderGrid(c, s, t) {
       g.fillRect(x, tail - 2, nw, 5)
     }
     g.fillStyle = color + '25';
-    g.fillRect(x - 1, head - 8, nw + 2, 14);
+    g.fillRect(x, head - 6, nw, 10);
     g.fillStyle = color;
     g.beginPath();
-    g.roundRect(x, head - 6, nw, 10, 2);
+    g.rect(x, head - 6, nw, 10);
     g.fill();
     g.fillStyle = '#ffffff63';
     g.fillRect(x + 2, head - 5, nw - 4, 2);

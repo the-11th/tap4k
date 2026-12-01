@@ -36,7 +36,19 @@ export function analyze(samples, sr) {
         last = i
       }
     }
-  if (peaks.length < 5 || n / rate < 2) return {waveform, bpm: null, offset: 0, confidence: 0};
+  const timing = detectTiming(peaks, env, rate);
+  const first = timing[0];
+  return {
+    waveform,
+    points: timing.map(p => ({t: p.t, beat: 60000 / p.bpm, meter: 4})),
+    bpm: first?.bpm ?? null,
+    offset: first?.t ?? 0,
+    confidence: first?.confidence ?? 0
+  };
+}
+
+function estimate(peaks, env, rate) {
+  if (peaks.length < 5 || peaks.at(-1) - peaks[0] < rate * 1.6) return null;
   // Vote for consistent intervals spanning both neighboring and distant onsets.
   const votes = new Float64Array(1801);
   for (let i = 0; i < peaks.length; i++)
@@ -106,7 +118,126 @@ export function analyze(samples, sr) {
     }
     if (strongestBin >= 0) best.offset = Math.round(strongestBin / bins * period);
   }
-  return {waveform, bpm: best.bpm, offset: best.offset, confidence: best.confidence};
+  if (!best.bpm) return null;
+  // Regression across on-grid attacks resolves the period more precisely than
+  // the initial tempo histogram, especially in short timing sections.
+  const originalPeriod = 60000 / best.bpm;
+  let weight = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+  for (const index of sampled) {
+    const time = index * 1000 / rate, beat = Math.round((time - best.offset) / originalPeriod);
+    if (Math.abs(time - (best.offset + beat * originalPeriod)) > Math.min(32, originalPeriod * .09))
+      continue;
+    const w = env[index];
+    weight += w;
+    sx += w * beat;
+    sy += w * time;
+    sxx += w * beat * beat;
+    sxy += w * beat * time;
+  }
+  const denominator = weight * sxx - sx * sx;
+  if (denominator > 0) {
+    const period = (weight * sxy - sx * sy) / denominator;
+    if (Math.abs(period / originalPeriod - 1) < .015) {
+      const phase = (sy - period * sx) / weight;
+      best.bpm = Math.round(60000 / period * 100) / 100;
+      best.offset = Math.round(((phase % period) + period) % period);
+      if (best.offset > period - 8) best.offset = 0;
+    }
+  }
+  return best;
+}
+
+function nearTempo(a, b) {
+  return Math.abs(Math.log(a / b)) < .024;
+}
+function lowerBound(values, x) {
+  let lo = 0, hi = values.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (values[mid] < x)
+      lo = mid + 1;
+    else
+      hi = mid
+  }
+  return lo;
+}
+function detectTiming(peaks, env, rate) {
+  if (peaks.length < 5) return [];
+  const local = (start, end) =>
+      peaks.slice(lowerBound(peaks, start * rate), lowerBound(peaks, end * rate));
+  const begin = peaks[0] / rate, finish = (peaks.at(-1) + 1) / rate;
+  // Overlapping local estimates distinguish a persistent tempo change from one
+  // syncopated measure. Refit each accepted section using its full interior.
+  const width = Math.min(7, Math.max(2.6, (finish - begin) / 5)), step = width / 4, runs = [];
+  for (let start = begin; start + width <= finish + .001; start += step) {
+    const estimateHere = estimate(local(start, start + width), env, rate);
+    if (!estimateHere || estimateHere.confidence < .18) continue;
+    const previous = runs.at(-1), center = start + width / 2;
+    if (previous && nearTempo(previous.bpm, estimateHere.bpm)) {
+      previous.last = center;
+      previous.count++;
+      if (estimateHere.score > previous.best.score) previous.best = estimateHere;
+    } else
+      runs.push({first: center, last: center, count: 1, bpm: estimateHere.bpm, best: estimateHere});
+  }
+  const stable = [];
+  for (const run of runs.filter(r => r.count >= 2)) {
+    const prev = stable.at(-1);
+    if (prev && nearTempo(prev.bpm, run.bpm))
+      prev.last = run.last;
+    else
+      stable.push(run);
+  }
+  if (stable.length < 2) {
+    const result = estimate(peaks, env, rate);
+    return result ? [{...result, t: firstBeat(result, begin * 1000)}] : [];
+  }
+  const fits = stable.map((r, i) => {
+    const first = i ? r.first - step : begin,
+          last = i === stable.length - 1 ? finish : r.last + step;
+    const fit = estimate(local(first, last + .001), env, rate);
+    return fit && nearTempo(fit.bpm, r.bpm) ? fit : r.best;
+  });
+  return fits.map((fit, i) => {
+    if (!i) return {...fit, t: firstBeat(fit, begin * 1000)};
+    const prev = fits[i - 1], center = (stable[i - 1].last + stable[i].first) * 500;
+    const lo = Math.max(begin * 1000, center - 3500), hi = Math.min(finish * 1000, center + 3500);
+    const nearby = local(lo / 1000, hi / 1000), period = 60000 / fit.bpm;
+    const residual = (ms, f) => {
+      const beat = 60000 / f.bpm, phase = (ms - f.offset) / beat;
+      return Math.min(1, Math.abs(phase - Math.round(phase)) * 4)
+    };
+    let boundary = center, best = Infinity;
+    for (let t = fit.offset + Math.ceil((lo - fit.offset) / period) * period; t <= hi;
+         t += period) {
+      let loss = 0;
+      for (const index of nearby) {
+        const ms = index / rate * 1000;
+        loss += env[index] * residual(ms, ms < t - 12 ? prev : fit)
+      }
+      // Penalize unsupported beats, including half/double-time transitions.
+      for (const [f, a, b] of [[prev, lo, t], [fit, t, hi]]) {
+        const beat = 60000 / f.bpm;
+        for (let tick = f.offset + Math.ceil((a - f.offset - 1) / beat) * beat; tick < b - 14;
+             tick += beat) {
+          const at = lowerBound(peaks, (tick - 40) * rate / 1000);
+          if (at >= peaks.length || peaks[at] * 1000 / rate > tick + 40) loss += .3;
+        }
+      }
+      if (loss < best - .015) {
+        best = loss;
+        boundary = t
+      }
+    }
+    return {...fit, t: Math.round(boundary)};
+  });
+}
+function firstBeat(fit, firstOnset) {
+  const period = 60000 / fit.bpm;
+  return Math.max(
+      0,
+      Math.round(
+          fit.offset + Math.max(0, Math.floor((firstOnset - fit.offset + 30) / period)) * period));
 }
 if (typeof self !== 'undefined' && typeof document === 'undefined')
   self.onmessage = e => {

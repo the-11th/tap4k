@@ -79,3 +79,58 @@ test('sample selection inherits timing banks and retains per-note overrides', as
       sampleNames({t: 100, sound: 2, sample: '2:3:4:35:rim.wav'}, project),
       {names: ['rim.wav', 'drum-hitwhistle4'], volume: .35});
 });
+
+function tempoFixture(sections) {
+  const rate = 8000, offset = 137, starts = [];
+  let time = offset;
+  const times = [];
+  for (const [bpm, beats] of sections) {
+    starts.push(time);
+    for (let i = 0; i < beats; i++) {
+      times.push(time);
+      time += 60000 / bpm
+    }
+  }
+  const samples = new Float32Array(Math.ceil(time * rate / 1000));
+  for (const start of times)
+    for (let j = 0; j < 240; j++)
+      samples[Math.round(start * rate / 1000) + j] = Math.sin(j * .27) * Math.exp(-j / 55);
+  return {starts, points: analyze(samples, rate).points};
+}
+test('detects sustained tempo changes and a return to the opening BPM', () => {
+  const sections = [[120, 32], [150, 32], [105, 24], [120, 24]],
+        {starts, points} = tempoFixture(sections);
+  assert.equal(points.length, sections.length, JSON.stringify(points));
+  points.forEach((p, i) => {
+    assert.ok(Math.abs(60000 / p.beat - sections[i][0]) < .55);
+    assert.ok(Math.abs(starts[i] - p.t) < 42, JSON.stringify({starts, points}))
+  });
+});
+test('constant tempo yields one timing point and silence has none', () => {
+  assert.equal(tempoFixture([[127.5, 96]]).points.length, 1);
+  assert.deepEqual(analyze(new Float32Array(32000), 8000).points, []);
+});
+test(
+    'universal offset uses real milliseconds at all rates and migrates old input correction',
+    async () => {
+      const {beatmapTime, savedOffset} = await import('../dist/offset.js');
+      assert.equal(beatmapTime(900, 40), 940);
+      assert.equal(beatmapTime(900, -40, 1.5), 840);
+      assert.equal(savedOffset({calibration: 28}), -28);
+      assert.equal(savedOffset({calibration: 28, universalOffset: 0}), 0);
+    });
+test(
+    'offset wizard ignores warmup, repeats and outliers and rejects inconsistent taps',
+    async () => {
+      const {tapMeasurement, offsetEstimate} = await import('../dist/offset.js');
+      assert.equal(tapMeasurement(521, 500, -1), null);
+      assert.deepEqual(tapMeasurement(1040, 500, 1), {beat: 2, error: 40});
+      assert.equal(tapMeasurement(1050, 500, 2), null);
+      assert.equal(offsetEstimate([42, 39, 41, 40, 40, 39, 38, 182]), -40);
+      assert.equal(offsetEstimate([-98, 100, -109, 150, -110, 102, -80, 110]), null);
+    });
+test('finds a tempo switch in a short two-section clip', () => {
+  const {points, starts} = tempoFixture([[120, 12], [160, 16]]);
+  assert.equal(points.length, 2, JSON.stringify(points));
+  assert.ok(Math.abs(points[1].t - starts[1]) < 40);
+});

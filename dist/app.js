@@ -2,6 +2,7 @@ import {clamp, id, section, snap, collision, recorded, fmt, grade, addPracticeSc
 import {loadMediaAssets, sampleNames, waveFile} from './samples.js';
 import {icons} from './icons.js';
 import {geometry, renderGrid, waveform, palettes} from './render.js';
+import {beatmapTime, savedOffset, tapMeasurement, offsetEstimate} from './offset.js';
 import {StudioAudio, analyzeBuffer} from './audio.js';
 import {restore, persist} from './storage.js';
 import {stageImport, packageMap, download, safeName} from './io.js';
@@ -16,7 +17,7 @@ const defaults = {
   music: .68,
   hits: .48,
   threshold: 195,
-  calibration: 0,
+  universalOffset: 0,
   sv: true,
   autoSound: true,
   mirror: false,
@@ -25,7 +26,9 @@ const defaults = {
 };
 let prefs = {...defaults};
 try {
-  Object.assign(prefs, JSON.parse(localStorage.getItem('phaseform-prefs') || '{}'))
+  const saved = JSON.parse(localStorage.getItem('phaseform-prefs') || '{}');
+  Object.assign(prefs, saved, {universalOffset: savedOffset(saved)});
+  delete prefs.calibration;
 } catch {
 }
 const s = {
@@ -77,43 +80,58 @@ function msg(str) {
 function now(stamp) {
   return s.running ? clamp(sound.now(stamp), 0, s.duration) : s.pos
 }
+function chartClock(stamp) {
+  return s.running ? beatmapTime(sound.now(stamp), prefs.universalOffset, sound.rate) : s.pos;
+}
 function gridMode() {
   return prefs.smart ? 'smart' : prefs.div
 }
-function timeUI(t) {
+function timeUI(t, chart = t) {
   $('preciseTime').textContent = fmt(t, true);
   $('wTime').textContent = fmt(t);
   wave.setAttribute('aria-valuenow', Math.round(t / 1000));
-  const p = section(t, s.p.points);
+  $('songProgress').style.transform = 'scaleX(' + clamp(t / s.duration, 0, 1) + ')';
+  const p = section(chart, s.p.points);
   if (p !== lastBeatSection) {
     lastBeatSection = p;
+    [...$('pointNav').children].forEach(
+        (b, i) => b.setAttribute('aria-current', s.p.points[i] === p));
     if (document.activeElement !== $('bpm')) $('bpm').value = +(60000 / p.beat).toFixed(2);
     if (document.activeElement !== $('offset')) $('offset').value = p.t
   }
 }
 function stats() {
-  const play = s.mode === 'practice';
-  $('statsTitle').textContent = play ? 'PLAYTEST RESULTS' : 'MAP OVERVIEW';
-  const list = play ?
-      [
-        [score?.count ? ((score.sum / score.count / 300) * 100).toFixed(1) + '%' : '—', 'Accuracy'],
-        [score?.combo ?? 0, 'Combo'], [score?.score ?? 0, 'Score']
-      ] :
-      [
-        [s.p.notes.length, 'Notes'], [s.p.notes.filter(n => n.end != null).length, 'Holds'],
-        [4, 'Keys']
-      ];
-  list.forEach(([v, l], i) => {
-    $('s' + (i + 1)).textContent = v;
-    $('sl' + (i + 1)).textContent = l
-  })
+  if (s.mode === 'practice') {
+    $('hudScore').textContent = String(score?.score ?? 0).padStart(7, '0');
+    $('hudAccuracy').textContent =
+        (score?.count ? 100 * score.sum / score.count / 300 : 100).toFixed(2) + '%';
+    $('combo').textContent = score?.combo ? score.combo + '×' : '';
+  } else {
+    const holds = s.p.notes.filter(n => n.end != null).length;
+    $('noteCounts').textContent = (s.p.notes.length - holds) + ' ' +
+        (s.p.notes.length - holds === 1 ? 'tap note' : 'tap notes') + ' · ' + holds + ' ' +
+        (holds === 1 ? 'long note' : 'long notes');
+  }
 }
 function refresh() {
+  const practice = s.mode === 'practice';
+  document.body.classList.toggle('practice', practice);
+  document.body.classList.toggle('playing', practice && !!s.running);
   $('trackTitle').textContent = s.p.title;
   $('artist').textContent = s.p.artist;
-  $('demoTag').textContent = s.p.demo ? 'DEMO' : 'LOCAL';
-  $('format').textContent = s.p.audioName.split('.').pop().toUpperCase();
-  $('songDuration').textContent = $('wEnd').textContent = fmt(s.duration);
+  $('difficulty').textContent = '[' + s.p.version + ']';
+  $('wEnd').textContent = fmt(s.duration);
+  $('pointNav').replaceChildren(...s.p.points.map((p, i) => {
+    const b = document.createElement('button');
+    b.className = 'timingJump';
+    const time = document.createElement('time'), bpm = document.createElement('span');
+    time.textContent = fmt(p.t, true);
+    bpm.textContent = +(60000 / p.beat).toFixed(2) + ' BPM';
+    b.append(time, bpm);
+    b.title = 'Seek to timing point ' + (i + 1);
+    b.onclick = () => seek(p.t);
+    return b;
+  }));
   $('waveAxis').replaceChildren(...Array.from({length: 5}, (_, i) => {
     const el = document.createElement('span');
     el.textContent = fmt(s.duration * i / 4);
@@ -122,16 +140,17 @@ function refresh() {
   wave.setAttribute('aria-valuemax', Math.ceil(s.duration / 1000));
   $('editorTab').classList.toggle('active', s.mode === 'edit');
   $('playTab').classList.toggle('active', s.mode === 'practice');
-  $('pageTitle').textContent = s.mode === 'edit' ? 'Mapping studio' : 'Playtest studio';
-  $('highTitle').textContent = s.mode === 'edit' ? 'Note highway' : 'Playfield';
-  $('editorTab').setAttribute('aria-pressed', s.mode === 'edit');
-  $('playTab').setAttribute('aria-pressed', s.mode === 'practice');
-  $('toolset').hidden = s.mode !== 'edit';
-  $('playBadge').hidden = s.mode === 'edit';
-  $('record').hidden = s.mode !== 'edit';
-  $('modechip').innerHTML = '<b></b>' +
-      ({record: 'RECORDING', play: 'PLAYBACK', practice: 'PLAYTEST'}[s.running] ??
-       (s.mode === 'edit' ? 'EDIT MODE' : 'PRACTICE'));
+  $('pageTitle').textContent = practice ? '4K / Gameplay' : '4K / Beatmap editor';
+  document.title = practice ? s.p.title + ' · Phaseform' : 'Phaseform · Beatmap editor';
+  $('editorTab').setAttribute('aria-pressed', !practice);
+  $('playTab').setAttribute('aria-pressed', practice);
+  $('editorControls').hidden = practice;
+  $('hud').hidden = !practice;
+  $('toolset').hidden = practice;
+  $('record').hidden = practice;
+  $('metro').hidden = practice;
+  $('modechip').hidden = s.running !== 'record';
+  $('modechip').textContent = 'Recording';
   $('play').innerHTML = '<i data-i="' + (s.running ? 'pause' : 'play') + '"></i><span>' +
       (s.running ? 'Pause' : 'Play') + '</span>';
   icons($('play'));
@@ -139,8 +158,6 @@ function refresh() {
   $('record').querySelector('span').textContent = s.running === 'record' ? 'Stop' : 'Record';
   $('smart').classList.toggle('on', prefs.smart);
   $('smart').setAttribute('aria-checked', prefs.smart);
-  $('snapHint').textContent = prefs.smart ? 'Timing adapts to straight and triplet rhythms.' :
-                                            'New notes snap to the selected division.';
   $('division').value = prefs.div;
   $('speed').value = prefs.speed;
   $('speedRead').textContent = Number(prefs.speed).toFixed(1) + '×';
@@ -241,12 +258,16 @@ function setProject(p, m, b, peaks, pos) {
 function resetScore() {
   score = {count: 0, sum: 0, combo: 0, maxCombo: 0, score: 0, bonus: 100, totalRaw: 0, counts: {}};
   run = null;
+  s.playFrom = null;
+  $('combo').textContent = '';
+  $('hitError').textContent = '';
   s.judged.clear();
   $('feedback').textContent = '';
   stats()
 }
 function initRun(start) {
   resetScore();
+  s.playFrom = start;
   const lanes = labels.map(
       (_, l) => s.p.notes.filter(n => n.lane === l && n.t >= start - 2).sort((a, b) => a.t - b.t));
   run = {
@@ -256,7 +277,7 @@ function initRun(start) {
     holds: new Map()
   };
 }
-function judge(g) {
+function judge(g, error) {
   score.count++;
   score.sum += pointsFor[g];
   score.combo = g === 'MISS' ? 0 : score.combo + 1;
@@ -264,13 +285,19 @@ function judge(g) {
   addPracticeScore(score, g, run.total);
   score.counts[g] = (score.counts[g] || 0) + 1;
   $('feedback').textContent = g;
+  $('hitError').textContent = Number.isFinite(error) && Math.abs(error) > 16 ?
+      Math.round(Math.abs(error)) + ' ms ' + (error < 0 ? 'early' : 'late') :
+      '';
   $('feedback').style.color = g === 'MISS' ? '#ee92a9' : '#e6d0ff';
   clearTimeout(feedbackTimer);
-  feedbackTimer = setTimeout(() => $('feedback').textContent = '', 480);
+  feedbackTimer = setTimeout(() => {
+    $('feedback').textContent = '';
+    $('hitError').textContent = ''
+  }, 480);
   stats()
 }
-function finishLane(l, n, g) {
-  judge(g);
+function finishLane(l, n, g, error) {
+  judge(g, error);
   s.judged.add(n.id);
   run.index[l]++;
   run.holds.delete(l)
@@ -309,10 +336,10 @@ function playPress(l, t) {
   if (!n || Math.abs(t - n.t) > limit) return;
   const g = grade((t - n.t) / prefs.rate, s.p.od);
   if (n.end != null) {
-    judge(g);
+    judge(g, (t - n.t) / prefs.rate);
     run.holds.set(l, {n, down: true, broken: g === 'MISS'})
   } else
-    finishLane(l, n, g);
+    finishLane(l, n, g, (t - n.t) / prefs.rate);
   return n;
 }
 function playRelease(l, t) {
@@ -326,7 +353,7 @@ function playRelease(l, t) {
   }
   let g = grade((t - h.n.end) / (1.5 * prefs.rate), s.p.od);
   if (h.broken && g !== 'MISS') g = '50';
-  finishLane(l, h.n, g);
+  finishLane(l, h.n, g, (t - h.n.end) / prefs.rate);
 }
 let suspendedPractice = false, leadStart = null, displayCount = null;
 async function start(kind) {
@@ -344,7 +371,8 @@ async function start(kind) {
       s.pos = 0;
       suspendedPractice = false
     }
-    if (kind === 'practice' && (!suspendedPractice || !run)) initRun(s.pos);
+    const freshRun = kind === 'practice' && (!suspendedPractice || !run);
+    if (freshRun) initRun(s.pos);
     suspendedPractice = false;
     previewNotes = [...s.p.notes].sort((a, b) => a.t - b.t);
     previewIndex = previewNotes.findIndex(n => n.t >= s.pos);
@@ -354,7 +382,8 @@ async function start(kind) {
           lead = kind !== 'play' && prefs.countIn ? section(s.pos, s.p.points) : null;
     leadStart = lead ? {pos: s.pos, beat: lead.beat} : null;
     displayCount = null;
-    sound.start(buffer, s.pos, rate, lead ? lead.beat * lead.meter / 1000 / rate : 0);
+    const delay = lead ? lead.beat * lead.meter / 1000 / rate : (freshRun ? 1.1 : 0);
+    sound.start(buffer, s.pos, rate, delay);
     keyStamps.clear();
     lastChord = null;
     s.running = kind;
@@ -373,7 +402,7 @@ function pause(save = true) {
   if (was === 'practice') {
     for (const hold of run.holds.values()) hold.down = false
   } else
-    for (const l of [...s.pressed.keys()]) release(l, t, true);
+    for (const l of [...s.pressed.keys()]) release(l, clamp(chartClock(), 0, s.duration), true);
   s.pos = t;
   s.running = '';
   sound.stop();
@@ -395,8 +424,9 @@ function seek(t) {
 }
 function press(l, stamp) {
   if (busy || dialog.open || s.pressed.has(l) || leadStart) return;
-  let t = clamp(now(stamp) - Number(prefs.calibration), 0, s.duration);
+  let t = chartClock(stamp);
   if (s.running === 'record') {
+    t = clamp(t, 0, s.duration);
     if (lastChord && l !== lastChord.lane && Math.abs(stamp - lastChord.stamp) <= 20)
       t = lastChord.t;
     else
@@ -417,7 +447,7 @@ function press(l, stamp) {
 function release(l, time, absolute = false) {
   if (!s.pressed.has(l)) return;
   const a = s.pressed.get(l);
-  let t = absolute ? time : clamp(now(time) - Number(prefs.calibration), 0, s.duration);
+  let t = absolute ? time : chartClock(time);
   if (s.running === 'record' && !absolute && keyStamps.has(l))
     t = clamp(a + Math.max(0, time - keyStamps.get(l)), 0, s.duration);
   keyStamps.delete(l);
@@ -455,12 +485,12 @@ function showResults() {
                            (score.counts[g] || 0) + '</strong></div>')
                    .join('');
   modal(
-      'Playtest results',
+      'Results',
       '<div class="resultHead"><strong>' + accuracy +
           '</strong><span>Accuracy</span></div><div class="row"><span>' + score.score +
           ' points</span><span>' + score.maxCombo +
           ' max combo</span></div><div class="resultsGrid">' + rows +
-          '</div><button class="btn bright" id="retry">Play again</button>');
+          '</div><button class="btn bright" id="retry">Retry</button>');
   $('retry').onclick = () => {
     dialog.close();
     seek(0);
@@ -492,7 +522,7 @@ function loop() {
         sound.sound('Rim', count === 1)
       }
       t = leadStart.pos;
-      renderGrid(grid, s, t);
+      renderGrid(grid, s, s.running === 'practice' ? chartClock() : t);
       timeUI(t);
       requestAnimationFrame(loop);
       return
@@ -501,21 +531,23 @@ function loop() {
     $('feedback').textContent = '';
   }
   if (s.running) {
-    if (s.running === 'practice') progressPlay(t - Number(prefs.calibration));
+    const chart = chartClock();
+    if (s.running === 'practice') progressPlay(chart);
     if (s.running !== 'practice' && prefs.autoSound) {
-      while (previewIndex < previewNotes.length && previewNotes[previewIndex].t <= t) {
+      while (previewIndex < previewNotes.length && previewNotes[previewIndex].t <= chart) {
         const n = previewNotes[previewIndex++];
-        if (t - n.t < 65) mappedSound(n)
+        if (chart - n.t < 65) mappedSound(n)
       }
     }
     if (s.metro) {
-      const p = section(t, s.p.points), b = Math.floor((t - p.t) / p.beat), tag = p.t + '/' + b;
-      if (tag !== lastMetro && t >= p.t) {
+      const p = section(chart, s.p.points), b = Math.floor((chart - p.t) / p.beat),
+            tag = p.t + '/' + b;
+      if (tag !== lastMetro && chart >= p.t) {
         lastMetro = tag;
         sound.sound('Rim', b % p.meter === 0)
       }
     }
-    if (t >= s.duration - 1) {
+    if (t >= s.duration - 1 && chart >= s.duration - 1) {
       const finishedPractice = s.running === 'practice';
       if (finishedPractice) progressPlay(Infinity);
       pause();
@@ -523,9 +555,9 @@ function loop() {
     }
   }
   if (dirty || s.running) {
-    timeUI(t);
-    renderGrid(grid, s, t);
-    waveform(wave, s.peaks, t, s.duration);
+    timeUI(t, chartClock());
+    renderGrid(grid, s, chartClock());
+    if (s.mode === 'edit') waveform(wave, s.peaks, t, s.duration, s.p.points);
     dirty = false
   }
   requestAnimationFrame(loop)
@@ -678,63 +710,199 @@ function field(label, key, val, type = 'text', attrs = '') {
   return '<label class="field">' + label + '<input class="dialogbodyinput" id="' + key +
       '" type="' + type + '" value="' + esc(val) + '" ' + attrs + '></label>'
 }
-function showSettings() {
-  modal(
-      'Studio settings',
-      '<div class="row"><label class="field">Lane skin<select id="skin">' +
-          opts(Object.keys(palettes), prefs.skin) +
-          '</select></label><label class="field">Hitsound<select id="kit">' +
-          opts(['Soft', 'Rim', 'Glass'], prefs.kit) +
-          '</select></label></div><button class="btn" id="previewSound"><i data-i="headphones"></i>Preview hitsound</button>' +
-          ['music', 'hits']
-              .map(
-                  (k, i) => '<label class="field">' + ['Music volume', 'Hitsound volume'][i] +
-                      '<input class="range" id="' + k +
-                      '" type="range" min="0" max="1" step=".01" value="' + prefs[k] + '"></label>')
-              .join('') +
-          '<div class="row">' +
-          field(
-              'Hold threshold (ms)', 'threshold', prefs.threshold, 'number',
-              'min="50" max="1000"') +
-          field(
-              'Input correction (ms)', 'calibration', prefs.calibration, 'number',
-              'min="-500" max="500"') +
-          '</div><p>Positive input correction moves recorded and judged presses earlier.</p><div class="row"><label class="field">Playtest rate<select id="rate">' +
-          [.75, 1, 1.25, 1.5]
-              .map(
-                  v => '<option value="' + v + '" ' + (prefs.rate === v ? 'selected' : '') + '>' +
-                      v + '×</option>')
-              .join('') +
-          '</select></label></div><label><input id="mirror" type="checkbox" ' +
-          (prefs.mirror ? 'checked' : '') +
-          '> Mirror lanes in playtest</label><label><input id="countIn" type="checkbox" ' +
-          (prefs.countIn ? 'checked' : '') +
-          '> One-bar count-in for recording and playtest</label><label><input id="sv"  type="checkbox" ' +
-          (prefs.sv ? 'checked' : '') +
-          '> Apply map scroll velocity in playtest</label><label><input id="autoSound" type="checkbox" ' +
-          (prefs.autoSound ? 'checked' : '') +
-          '> Play mapped hitsounds in editor playback</label>');
+let stopCalibration = null;
+function showSettings(tab = 'audio') {
+  stopCalibration?.();
+  const tabs = [['audio', 'Audio'], ['gameplay', 'Gameplay'], ['editor', 'Editor']];
+  const nav = '<div class="settingsTabs" aria-label="Settings sections">' +
+      tabs.map(
+              ([id, name]) => '<button class="tab ' + (id === tab ? 'active' : '') +
+                  '" data-section="' + id + '" aria-pressed="' + (id === tab) + '">' + name +
+                  '</button>')
+          .join('') +
+      '</div>';
+  const check = (id, label) => '<label class="check"><span>' + label +
+      '</span><input type="checkbox" id="' + id + '" ' + (prefs[id] ? 'checked' : '') + '></label>';
+  const select = (id, label, values) => '<label class="field">' + label + '<select id="' + id +
+      '">' + opts(values, prefs[id]) + '</select></label>';
+  let body;
+  if (tab === 'audio') {
+    body = '<div class="offsetRow">' +
+        field('Universal offset (ms)', 'universalOffset', prefs.universalOffset, 'number',
+              'min="-500" max="500" step="1"') +
+        '<button id="calibrate" class="btn">Calibrate</button></div><p>Positive values bring notes earlier. Negative values bring them later.</p><hr>' +
+        ['music', 'hits']
+            .map(
+                (k, i) => '<label class="field">' + ['Music volume', 'Hitsound volume'][i] +
+                    '<input class="range" id="' + k +
+                    '" type="range" min="0" max="1" step=".01" value="' + prefs[k] + '"></label>')
+            .join('') +
+        '<div class="row">' + select('kit', 'Hitsound', ['Soft', 'Rim', 'Glass']) +
+        '<button class="btn" id="previewSound">Preview</button></div>';
+  } else if (tab === 'gameplay') {
+    body = '<div class="row">' + select('skin', 'Note skin', Object.keys(palettes)) +
+        '<label class="field">Playback rate<select id="rate">' +
+        [.75, 1, 1.25, 1.5]
+            .map(
+                v => '<option value="' + v + '" ' + (prefs.rate === v ? 'selected' : '') + '>' + v +
+                    '×</option>')
+            .join('') +
+        '</select></label></div>' +
+        '<label class="field">Scroll speed <output id="optionSpeedText">' + prefs.speed.toFixed(1) +
+        '×</output><input type="range" id="optionSpeed" min=".5" max="3" step=".1" value="' +
+        prefs.speed + '"></label>' + check('mirror', 'Mirror columns') +
+        check('sv', 'Apply beatmap scroll velocity') + check('countIn', 'One-bar count-in');
+  } else {
+    body = field(
+               'Long note threshold (ms)', 'threshold', prefs.threshold, 'number',
+               'min="50" max="1000"') +
+        check('autoSound', 'Preview mapped hitsounds') + check('countIn', 'One-bar count-in');
+  }
+  modal('Settings', nav + body);
+  document.querySelectorAll('[data-section]')
+      .forEach(b => b.onclick = () => showSettings(b.dataset.section));
   for (const k
-           of ['skin', 'kit', 'music', 'hits', 'threshold', 'calibration', 'sv', 'autoSound',
-               'rate', 'mirror', 'countIn'])
-    $(k).onchange = () => {
-      const el = $(k);
-      prefs[k] = k === 'rate'                   ? Number(el.value) :
-          el.type === 'checkbox'                ? el.checked :
-          ['range', 'number'].includes(el.type) ? clamp(Number(el.value), +el.min, +el.max) :
-                                                  el.value;
+           of ['skin', 'kit', 'music', 'hits', 'threshold', 'universalOffset', 'sv', 'autoSound',
+               'rate', 'mirror', 'countIn']) {
+    const el = $(k);
+    if (!el) continue;
+    el.onchange = () => {
+      if (el.type === 'number' && !el.value.trim()) {
+        el.value = prefs[k];
+        return
+      }
+      if (el.type === 'checkbox')
+        prefs[k] = el.checked;
+      else if (el.type === 'range' || el.type === 'number') {
+        prefs[k] = clamp(Number(el.value), +el.min, +el.max);
+        if (el.type === 'number') prefs[k] = Math.round(prefs[k]);
+        el.value = prefs[k]
+      } else
+        prefs[k] = k === 'rate' ? Number(el.value) : el.value;
       audio();
+      pref();
+    };
+  }
+  if ($('optionSpeed'))
+    $('optionSpeed').oninput = () => {
+      prefs.speed = +$('optionSpeed').value;
+      $('optionSpeedText').textContent = prefs.speed.toFixed(1) + '×';
       pref()
     };
-  $('previewSound').onclick = async () => {
-    await audio().unlock();
-    sound.sound(prefs.kit)
-  };
+  if ($('previewSound'))
+    $('previewSound').onclick = async () => {
+      await audio().unlock();
+      sound.sound(prefs.kit)
+    };
+  if ($('calibrate')) $('calibrate').onclick = calibrate;
 }
-$('settings').onclick = showSettings;
+async function calibrate() {
+  modal(
+      'Offset calibration',
+      '<p>Listen for two beats, then tap <kbd>D</kbd> or the pad with eight clicks. Use the same headphones or speakers you play with.</p><div id="calDots" aria-hidden="true">' +
+          Array.from({length: 8}, () => '<b></b>').join('') +
+          '</div><button id="tapPad" class="tapPad">Tap to the beat</button><output id="calStatus" role="status">Starting metronome…</output><div class="row"><button id="backOptions" class="btn">Back</button><button id="applyOffset" class="btn bright" disabled>Apply offset</button></div>');
+  let frame, first, next = 0, lastBeat = -1, closed = false, recommendation = null;
+  const errors = [], period = 500, ctx = audio().ctx, output = ctx.createGain();
+  // The reference click stays audible even when gameplay hitsounds are muted.
+  output.gain.value = .48;
+  output.connect(ctx.destination);
+  const stop = () => {
+    closed = true;
+    cancelAnimationFrame(frame);
+    output.disconnect();
+    window.removeEventListener('keydown', keydown);
+    dialog.removeEventListener('close', stop);
+    window.removeEventListener('blur', cancel);
+    stopCalibration = null;
+  };
+  const cancel = () => {
+    stop();
+    if (dialog.open) showSettings('audio')
+  };
+  function tap(stamp) {
+    if (closed || first == null || recommendation !== null) return;
+    const m = tapMeasurement((sound.outputTime(stamp) - first) * 1000, period, lastBeat);
+    if (!m) return;
+    lastBeat = m.beat;
+    errors.push(m.error);
+    $('calDots').children[errors.length - 1].classList.add('filled');
+    $('calStatus').textContent = errors.length + ' / 8 taps';
+    if (errors.length === 8) {
+      recommendation = offsetEstimate(errors);
+      cancelAnimationFrame(frame);
+      output.disconnect();
+      $('tapPad').disabled = true;
+      if (recommendation === null) {
+        $('calStatus').textContent = 'Taps varied too much. Try another pass.';
+        $('applyOffset').textContent = 'Try again'
+      } else
+        $('calStatus').textContent =
+            'Suggested universal offset: ' + (recommendation > 0 ? '+' : '') + recommendation +
+            ' ms';
+      $('applyOffset').disabled = false;
+    }
+  }
+  function keydown(e) {
+    if (!['KeyD', 'KeyF', 'KeyJ', 'KeyK', 'Space'].includes(e.code)) return;
+    e.preventDefault();
+    if (!e.repeat && errors.length < 8) tap(e.timeStamp)
+  }
+  function tick() {
+    if (closed) return;
+    // Schedule audio ahead on the audio clock. Animation frames only display the pulse.
+    while (first + next * period / 1000 <= ctx.currentTime + .18) {
+      const at = first + next * period / 1000;
+      next++;
+      if (at < ctx.currentTime - .025) continue;
+      const click = ctx.createBufferSource();
+      click.buffer = sound.kitBuffer('Rim');
+      click.connect(output);
+      click.start(Math.max(ctx.currentTime, at));
+      click.onended = () => click.disconnect();
+    }
+    const elapsed = (sound.outputTime() - first) * 1000;
+    $('tapPad').classList.toggle('pulse', elapsed >= 0 && elapsed % period < 90);
+    if (!errors.length)
+      $('calStatus').textContent =
+          elapsed < period * 1.7 ? 'Listen · 120 BPM' : 'Tap with each click · 0 / 8';
+    frame = requestAnimationFrame(tick);
+  }
+  stopCalibration = stop;
+  dialog.addEventListener('close', stop);
+  window.addEventListener('blur', cancel);
+  $('backOptions').onclick = () => showSettings('audio');
+  $('applyOffset').onclick = () => {
+    if (recommendation === null) {
+      stop();
+      calibrate();
+      return
+    }
+    prefs.universalOffset = recommendation;
+    pref();
+    showSettings('audio')
+  };
+  $('tapPad').onpointerdown = e => {
+    e.preventDefault();
+    tap(e.timeStamp)
+  };
+  window.addEventListener('keydown', keydown);
+  try {
+    await audio().unlock();
+    if (closed) return;
+    first = ctx.currentTime + .16;
+    tick()
+  } catch {
+    cancel();
+    msg('Could not start the calibration metronome.')
+  }
+}
+$('settings').onclick = () => showSettings();
 $('shortcuts').onclick = () => modal(
-    'Studio shortcuts',
-    '<ul><li><kbd>Space</kbd> Play or pause from the cursor.</li><li><kbd>R</kbd> Start or stop recording.</li><li><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Press for taps and hold for long notes.</li><li><kbd>V</kbd> Select. Drag a note to move it or drag its far end to resize a hold. Double-click a note for exact times and hitsounds.</li><li><kbd>B</kbd> Draw. Click the grid for a tap or drag for a hold.</li><li><kbd>E</kbd> Erase. <kbd>Delete</kbd> removes the selection.</li><li>Scroll the highway or use the arrow keys to move by half a beat. Hold Shift for four beats.</li><li><kbd>⌘/Ctrl Z</kbd> Undo. Add Shift to redo.</li><li>Click or drag the waveform to seek.</li></ul>');
+    'Controls',
+    s.mode === 'practice' ?
+        '<ul><li><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Hit notes at the judgement line. Release long notes at the tail.</li><li><kbd>Space</kbd> Play or pause.</li><li><kbd>Esc</kbd> Pause.</li><li><kbd>R</kbd> Retry from the start.</li></ul>' :
+        '<ul><li><kbd>Space</kbd> Play or pause from the cursor.</li><li><kbd>R</kbd> Start or stop recording.</li><li><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Press for taps and hold for long notes (LNs).</li><li><kbd>V</kbd> Select. Drag a note to move it or drag its far end to resize a hold. Double-click a note for exact times and hitsounds.</li><li><kbd>B</kbd> Draw. Click the grid for a tap or drag for a hold.</li><li><kbd>E</kbd> Erase. <kbd>Delete</kbd> removes the selection.</li><li>Scroll the playfield or use the arrow keys to move by half a beat. Hold Shift for four beats.</li><li><kbd>⌘/Ctrl Z</kbd> Undo. Add Shift to redo.</li><li>Click or drag the waveform to seek.</li></ul>');
 grid.ondblclick = e => {
   if (s.running || s.mode !== 'edit' || s.tool !== 'select') return;
   const g = geometry(grid, s, s.pos), pt = localXY(e, grid),
@@ -788,12 +956,48 @@ function timingModal() {
                    .join('');
   modal(
       'Timing points',
-      '<p>Each point starts a new tempo and beat grid at its song offset.</p><label class="field">Timing section<select id="pointList">' +
-          list + '</select></label><div class="row">' +
-          field('Offset (ms)', 'pointOffset', 0, 'number', 'step="1"') +
+      '<label class="field">Timing section<select id="pointList">' + list +
+          '</select></label><div class="row">' +
+          field('Beatmap offset (ms)', 'pointOffset', 0, 'number', 'step="1"') +
           field('Tempo (BPM)', 'pointTempo', 128, 'number', 'step=".01"') +
-          field('Meter', 'meter', 4, 'number', 'min="1" max="32"') +
-          '</div><div class="row"><button class="btn" id="addPoint">Add at cursor</button><button class="btn" id="delPoint">Delete</button><button class="btn bright" id="updatePoint">Apply</button></div>');
+          field('Beats per bar', 'meter', 4, 'number', 'min="1" max="32"') +
+          '</div><div class="row"><button class="btn" id="addPoint">Add at cursor</button><button class="btn" id="delPoint">Delete</button><button class="btn bright" id="updatePoint">Apply</button></div><button class="btn" id="detectTempo">Detect tempo changes</button>');
+  $('detectTempo').onclick = async () => {
+    const button = $('detectTempo'), original = s.p;
+    button.disabled = true;
+    button.textContent = 'Detecting…';
+    try {
+      const result = await analyzeBuffer(buffer);
+      if (!dialog.open || !button.isConnected || s.p !== original) return;
+      if (!result.points.length) {
+        msg('No clear beat detected. Set timing points manually.');
+        return
+      }
+      const rows =
+          result.points
+              .map(
+                  p => '<div class="tempoResult"><time>' + fmt(p.t, true) + '</time><strong>' +
+                      Number((60000 / p.beat).toFixed(2)) + ' BPM</strong></div>')
+              .join('');
+      modal(
+          'Detected timing points',
+          '<div class="tempoResults">' + rows +
+              '</div><p>Apply these tempo changes to the beat grid. Placed notes keep their timestamps.</p><div class="row"><button class="btn" id="backTiming">Back</button><button class="btn bright" id="applyTiming">Apply timing points</button></div>');
+      $('backTiming').onclick = timingModal;
+      $('applyTiming').onclick = () => {
+        const before = snapshot();
+        s.p.points =
+            result.points.map(p => ({...section(p.t, before.points), t: p.t, beat: p.beat}));
+        commit(before);
+        dialog.close();
+      };
+    } catch (e) {
+      msg(e.message || 'Tempo detection failed.')
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Detect tempo changes'
+    }
+  };
   const listEl = $('pointList');
   listEl.value = s.p.points.indexOf(section(s.pos, s.p.points));
   const load = () => {
@@ -885,15 +1089,15 @@ async function doImport(files) {
                         b = await audio().ctx.decodeAudioData(await m.blob.arrayBuffer());
     $('saveText').textContent = 'Analyzing beats…';
     const result = await analyzeBuffer(b);
-    if (detect && result.bpm) p.points = [{t: result.offset, beat: 60000 / result.bpm, meter: 4}];
+    if (detect && result.points.length) p.points = result.points;
     await prepareAssets(m, p);
     setProject(p, m, b, result.waveform, 0);
     schedule(true);
-    msg(detect ? (result.bpm ? 'Estimated ' + result.bpm + ' BPM' +
-                          (result.confidence < .25 ? ' · Check tempo and offset by ear.' :
-                                                     ' · Ready to record.') :
-                               'No clear pulse. Set the tempo and offset in Inspector.') :
-                 'Four-key chart imported.')
+    msg(detect ? (result.points.length ?
+                      'Detected ' + result.points.length + ' timing point' +
+                          (result.points.length === 1 ? '' : 's') + '.' :
+                      'No clear beat detected. Set the BPM and beatmap offset in Timing.') :
+                 'Beatmap imported.');
   } catch (e) {
     $('saveText').textContent = prev;
     msg(e.message || 'Could not import this file.')
@@ -905,8 +1109,8 @@ async function doImport(files) {
 $('importBtn').onclick = () => {
   if (busy) return;
   modal(
-      'Import a track',
-      '<button class="optionButton" id="pickAudio"><i data-i="audio"></i><span>Import audio<small>MP3, WAV or Ogg · Detect tempo and start recording</small></span></button><button class="optionButton" id="pickMap"><i data-i="lanes"></i><span>Open a beatmap<small>.osz package or .osu chart with its audio file</small></span></button><p>Import opens a new session. Export your current map first if you want to keep it.</p>');
+      'Import',
+      '<button class="optionButton" id="pickAudio"><i data-i="audio"></i><span>Import audio<small>MP3, WAV or Ogg · Detect tempo changes</small></span></button><button class="optionButton" id="pickMap"><i data-i="lanes"></i><span>Open a beatmap<small>.osz package or .osu chart with its audio file</small></span></button><p>Import opens a new session. Export your current beatmap first if you want to keep it.</p>');
   for (const k of ['pickAudio', 'pickMap'])
     $(k).onclick = () => {
       dialog.close();
@@ -935,7 +1139,7 @@ $('exportBtn').onclick = () => {
           '</div>' + field('Difficulty name', 'expVersion', s.p.version) +
           '<label class="field">File format<select id="expType"><option value="osz">.osz · Beatmap package with audio</option><option value="osu">.osu · Chart only</option></select></label><label id="bundleRow"><input type="checkbox" id="bundleKit" ' +
           (media.archive ? '' : 'checked') +
-          '> Include studio hitsound in package</label><button id="exportFile" class="btn bright"><i data-i="download"></i>Download map</button>');
+          '> Include selected hitsound in package</label><button id="exportFile" class="btn bright"><i data-i="download"></i>Download beatmap</button>');
   $('expType').onchange = () => $('bundleRow').hidden = $('expType').value !== 'osz';
   $('exportFile').onclick = async () => {
     const btn = $('exportFile');
@@ -977,13 +1181,16 @@ $('undo').onclick = () => revert(history, future);
 $('redo').onclick = () => revert(future, history);
 document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => chooseTool(b.dataset.tool));
 const names = {
+  5: 'Quintuplets',
+  7: 'Septuplets',
+  9: 'Nonuplets',
   1: 'Quarter notes',
   2: 'Eighth notes',
   3: 'Triplets',
   4: 'Sixteenth notes',
   6: 'Sextuplets',
   8: 'Thirty-second notes',
-  12: 'Twelfth-beat grid',
+  12: 'Thirty-second-note triplets',
   16: 'Sixty-fourth notes'
 };
 $('division').innerHTML = divisors
@@ -1034,6 +1241,17 @@ window.addEventListener('keydown', e => {
     return
   }
   if (e.repeat) return;
+  if (s.mode === 'practice' && e.code === 'Escape') {
+    e.preventDefault();
+    pause();
+    return
+  }
+  if (s.mode === 'practice' && e.code === 'KeyR') {
+    e.preventDefault();
+    seek(0);
+    start('practice');
+    return
+  }
   if (e.code === 'Space') {
     e.preventDefault();
     $('play').click()
