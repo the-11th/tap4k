@@ -1,0 +1,143 @@
+import AppKit
+import Network
+import WebKit
+
+// Drive the production WKDownload path, substituting only the user's save-panel choice.
+@MainActor final class TestWindow: PlayerWindow {
+    let exported = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".osz")
+    override func chooseExportDestination(filename: String, completion: @escaping (URL?) -> Void) {
+        completion(filename.hasSuffix(".osz") ? exported : nil)
+    }
+}
+
+@MainActor final class Check: NSObject, NSApplicationDelegate {
+    var player: TestWindow!
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Task {
+            do { try await run(); print("Mac offline workflow passed."); exit(0) }
+            catch { print("FAIL:", error); exit(1) }
+        }
+    }
+    func evaluate(_ body: String, args: [String:Any] = [:]) async throws -> Any? {
+        try await player.web.callAsyncJavaScript(body, arguments: args, in: nil, contentWorld: .page)
+    }
+    func waitFor(_ expression: String) async throws {
+        for _ in 0..<100 {
+            if (try? await player.web.evaluateJavaScript(expression)) as? Bool == true { return }
+            try await Task.sleep(nanoseconds: 150_000_000)
+        }
+        let status = try? await player.web.evaluateJavaScript("document.querySelector('#toast')?.textContent")
+        throw NSError(domain: "Tap4K test", code: 1, userInfo: [NSLocalizedDescriptionKey: "Timed out: " + expression + " " + String(describing: status)])
+    }
+    func run() async throws {
+        let store = WKWebsiteDataStore(forIdentifier: UUID())
+        // All network requests from this test store go to an unavailable proxy.
+        var offline = ProxyConfiguration(httpCONNECTProxy: .hostPort(host: "127.0.0.1", port: 9))
+        offline.allowFailover = false
+        store.proxyConfigurations = [offline]
+        let root = Bundle.main.resourceURL!.appendingPathComponent("Studio")
+        player = TestWindow(resources: root, store: store)
+        player.open()
+        NSApp.activate(ignoringOtherApps: true)
+        try await waitFor("document.querySelector('#saveText')?.textContent === 'Saved locally'")
+        try await waitFor("document.body.classList.contains('practice') && getComputedStyle(document.querySelector('.top')).display==='none'")
+        assert(player.window.toolbar != nil)
+        _ = try await evaluate("""
+            document.querySelector('#rewind').click();
+            document.querySelector('#play').click(); return true;
+            """)
+        try await waitFor("document.body.classList.contains('playing')")
+        _ = try await evaluate("""
+            const {StudioAudio}=await import('./audio.js');
+            const {demoProject}=await import('./core.js');
+            const original=StudioAudio.prototype.now;
+            const ticks=document.querySelector('#errorTicks');
+            const key=(type,lane)=>window.dispatchEvent(new KeyboardEvent(type,{code:['KeyD','KeyF','KeyJ','KeyK'][lane],bubbles:true}));
+            let time=0;
+            StudioAudio.prototype.now=()=>time;
+            try {
+                const tap=(lane,t)=>{time=t;key('keydown',lane);key('keyup',lane)};
+                const notes=demoProject().notes;
+                tap(notes[0].lane,notes[0].t-42);
+                tap(notes[1].lane,notes[1].t+42);
+                tap(notes[2].lane,notes[2].t);
+                const hold=notes.find(n=>n.end!==null);
+                time=hold.t;key('keydown',hold.lane);
+                time=hold.end+50;key('keyup',hold.lane);
+                const x=[...ticks.children].map(t=>Number(t.getAttribute('x1')));
+                if(x.length!==5 || x[0]>=120 || x[1]<=120 || x[2]!==120 || x[3]!==120 || x[4]<=x[1])
+                    throw Error('Unexpected early, late, exact, or hold timing marks: '+x);
+                if(!document.querySelector('#errorSummary').textContent.includes('average 10 ms'))
+                    throw Error('Recent hit error average is incorrect');
+            } finally {StudioAudio.prototype.now=original}
+            document.querySelector('#play').click();
+            document.querySelector('#rewind').click();
+            if(ticks.childElementCount || document.querySelector('#errorMean').getAttribute('visibility')!=='hidden')
+                throw Error('Hit error history survived a restart');
+            return true;
+            """)
+        _ = try await evaluate("""
+            if (document.querySelector('#trackTitle').textContent !== 'Violet Horizon') throw Error('Missing demo');
+            let blocked = false;
+            try { await fetch('https://offline.invalid/'); } catch { blocked=true; }
+            if (!blocked) throw Error('External request was allowed');
+            const bytes=await (await fetch('./assets/violet-horizon.mp3')).blob();
+            const dt=new DataTransfer();dt.items.add(new File([bytes],'Offline check.mp3',{type:'audio/mpeg'}));
+            const input=document.querySelector('#fileInput');input.files=dt.files;input.dispatchEvent(new Event('change'));
+            return true;
+            """)
+        try await waitFor("document.querySelector('#trackTitle').textContent === 'Offline check'")
+        _ = try await evaluate("""
+            if (Math.abs(Number(document.querySelector('#bpm').value)-128)>.5) throw Error('Tempo detection failed');
+            document.querySelector('#record').click(); return true;
+            """)
+        try await waitFor("document.querySelector('#record').classList.contains('active')")
+        _ = try await evaluate("""
+            const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+            const key=(type,code)=>window.dispatchEvent(new KeyboardEvent(type,{code,bubbles:true}));
+            await sleep(200);key('keydown','KeyD');key('keydown','KeyK');await sleep(45);
+            key('keyup','KeyK');await sleep(360);key('keyup','KeyD');document.querySelector('#record').click();
+            document.querySelector('#settings').click();const off=document.querySelector('#universalOffset');
+            off.value='34';off.dispatchEvent(new Event('change'));document.querySelector('#closeDialog').click();
+            await window.phaseformSaveBeforeQuit(); return true;
+            """)
+        try await waitFor("document.querySelector('#noteCounts').textContent === '1 tap note · 1 long note'")
+        _ = try await evaluate("""
+            document.querySelector('#exportBtn').click();document.querySelector('#exportFile').click();return true;
+            """)
+        for _ in 0..<80 {
+            if FileManager.default.fileExists(atPath: player.exported.path) { break }
+            try await Task.sleep(nanoseconds: 120_000_000)
+        }
+        let bytes = try Data(contentsOf: player.exported)
+        defer { try? FileManager.default.removeItem(at: player.exported) }
+        _ = try await evaluate("""
+            const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+            const zip=await JSZip.loadAsync(bytes);
+            const osu=await zip.file(Object.keys(zip.files).find(n=>n.endsWith('.osu'))).async('string');
+            if (!zip.file('Offline check.mp3') || !osu.includes(',128,') || !osu.includes('[TimingPoints]')) throw Error('Invalid export');
+            return true;
+            """,args:["encoded":bytes.base64EncodedString()])
+        player.web.reload()
+        try await waitFor("document.querySelector('#trackTitle')?.textContent === 'Offline check' && document.querySelector('#saveText').textContent === 'Saved locally'")
+        _ = try await evaluate("""
+            document.querySelector('#settings').click();
+            if(document.querySelector('#universalOffset').value!=='34') throw Error('Offset restore failed');
+            document.querySelector('#closeDialog').click();document.querySelector('#rewind').click();
+            document.querySelector('#playTab').click();window.dispatchEvent(new KeyboardEvent('keydown',{code:'Enter',bubbles:true}));return true;
+            """)
+        try await waitFor("document.querySelector('#preciseTime').textContent.startsWith('00:01') && document.body.classList.contains('playing')")
+        _ = try await evaluate("window.dispatchEvent(new KeyboardEvent('keydown',{code:'Escape',bubbles:true}));return true")
+        try await waitFor("document.querySelector('#desktopStartText').textContent==='Resume' && !document.body.classList.contains('playing')")
+        player.command("editorTab")
+        try await waitFor("!document.body.classList.contains('practice') && !document.querySelector('#editorControls').hidden")
+        print("Verified native toolbar, desktop play/pause, bundled demo, MP3 analysis, DFJK tap and hold recording, native file export, autosave, calibration preference and gameplay.")
+    }
+}
+MainActor.assumeIsolated {
+    let app=NSApplication.shared
+    let delegate=Check()
+    app.setActivationPolicy(.regular)
+    app.delegate=delegate
+    withExtendedLifetime(delegate) { app.run() }
+}

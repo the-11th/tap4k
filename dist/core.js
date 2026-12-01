@@ -1,6 +1,14 @@
 export const divisors = [1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 16];
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-export const id = () => crypto.randomUUID();
+export function id() {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  // WebKit also serves the desktop app on a private bundle URL scheme.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  return [hex.slice(0,8), hex.slice(8,12), hex.slice(12,16), hex.slice(16,20), hex.slice(20)].join('-');
+}
 export function section(t, points) {
   let p = points[0];
   for (const q of points) {
@@ -43,10 +51,13 @@ export function fmt(t, precise = false) {
       Math.floor(v / 1000 % 60).toString().padStart(2, '0') +
       (precise ? '.' + Math.floor(v % 1000).toString().padStart(3, '0') : '')
 }
-export function grade(error, od = 5) {
+export function hitWindows(od = 5) {
   const delta = 3 * (10 - od);
-  const bands = [16, 34 + delta, 67 + delta, 97 + delta, 121 + delta];
-  const i = bands.findIndex(w => Math.abs(error) <= Math.floor(w) + .5);
+  return [16, 34 + delta, 67 + delta, 97 + delta, 121 + delta, 158 + delta]
+      .map(ms => Math.floor(ms) + .5);
+}
+export function grade(error, od = 5) {
+  const i = hitWindows(od).slice(0, 5).findIndex(w => Math.abs(error) <= w);
   return i < 0 ? 'MISS' : ['MAX', '300', '200', '100', '50'][i];
 }
 const scoreWeights = {
@@ -124,7 +135,7 @@ export function parseOsu(raw) {
     inherited: timing.filter(a => a[6] === '0' || +a[1] < 0),
     title: kv.Metadata?.Title || 'Untitled',
     artist: kv.Metadata?.Artist || 'Unknown artist',
-    creator: kv.Metadata?.Creator || 'Phaseform',
+    creator: kv.Metadata?.Creator || 'Tap4K',
     version: kv.Metadata?.Version || '4K',
     audioName: kv.General?.AudioFilename || 'audio.mp3',
     od: clamp(Number(kv.Difficulty?.OverallDifficulty ?? 5), 0, 10)
@@ -191,8 +202,8 @@ export function demoProject() {
     }
   return {
     title: 'Violet Horizon',
-    artist: 'Phaseform',
-    creator: 'Phaseform',
+    artist: 'Tap4K',
+    creator: 'Tap4K',
     version: 'Studio Mix',
     audioName: 'Violet Horizon.mp3',
     points: [{t: 0, beat, meter: 4}],

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>com.apple.security.app-sandbox</key><true/>
+<!-- Required for the system WebKit process to start, including for bundle-only URLs. -->
+<key>com.apple.security.network.client</key><true/>
+<key>com.apple.security.files.user-selected.read-write</key><true/>
+</dict></plist>

@@ -1,0 +1,53 @@
+/* The window owns navigation. Each game scene occupies the full content view. */
+html,body {height:100%;overflow:hidden;overscroll-behavior:none;background:#101014}
+body>.top,main>footer {display:none}
+main {display:flex;flex-direction:column;height:100%;max-width:none;padding:0 16px 14px}
+.track {min-height:80px;height:80px;flex-shrink:0;gap:13px}
+.cover {width:51px;height:51px}
+.trackinfo h1 {font-size:23px}
+.workspace {flex:1;min-height:0;grid-template-columns:minmax(0,1fr) clamp(205px,23%,305px);gap:12px;align-items:stretch}
+.highway {display:flex;flex-direction:column;min-height:0}
+.stage,.practice .stage {flex:1;min-height:0;height:auto}
+.transport,.panelhead,.song-progress {flex-shrink:0}
+#editorControls {min-height:0;overflow:auto}
+.titleline,.save {display:none}
+button:not(.keyrow button),kbd,.track,.panelhead,.stage {user-select:none;-webkit-user-select:none}
+.practice main {padding:0;display:block;position:relative}
+.practice .workspace,.practice .highway {height:100%;min-height:0}
+.practice .highway {border:none;background:transparent;border-radius:0}
+.practice .stage {background:radial-gradient(ellipse at 16% 75%,#281d29 0%,#17141b 32%,#0e0e13 70%)}
+.practice .stage canvas {background:none}
+.practice .track {display:flex;position:absolute;z-index:2;left:clamp(17px,3.2vw,58px);top:46%;transform:translateY(-50%);width:24%;height:auto;min-height:0;flex-direction:column;align-items:start;gap:16px;pointer-events:none}
+.practice .trackinfo {max-width:100%;width:100%}
+.practice .trackinfo h1 {white-space:normal;overflow-wrap:anywhere;line-height:1.07;font-size:clamp(26px,3.4vw,54px);font-weight:700;letter-spacing:-.045em;margin:6px 0}
+.practice .artist {font-size:14px}
+.practice .trackmode {font:600 12px/1.4 var(--mono);color:#eb9dc0}
+.practice .cover {width:clamp(90px,12vw,168px);height:auto;aspect-ratio:1;border-radius:7px;box-shadow:0 12px 35px #0004}
+.desktop-actions {display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:5px;pointer-events:auto}
+.desktop-start {height:39px;padding-inline:18px;color:#20131b;background:#f2a6c7;border:0;font-size:14px;font-weight:660;gap:14px}
+.desktop-start kbd {color:#49323e;border-color:#aa7c92;background:#fffbfc20}
+.desktop-retry {color:#c7b8c6;font-size:13px;padding:7px}
+.desktop-meta {margin-top:12px;color:#b4a9b9;font:12px var(--mono);line-height:1.5}
+.practice .transport {height:35px;background:#121116;padding:0 14px}
+.practice .transport>.play,.practice .transport>#rewind {display:none}
+.practice .transportTime {font-size:11px}
+.desktop-controls {display:inline-flex;color:#a99cae;gap:12px;font-size:12px}
+.desktop-controls button {font-size:12px;color:#c6bacb}
+.practice .hud {top:clamp(19px,4vh,40px);right:clamp(20px,3.2vw,58px);background:none;text-align:right;gap:3px}
+.practice .hud strong {font:600 clamp(21px,2.8vw,42px)/1.1 var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.06em}
+.practice .hud span {font-size:14px;color:#cebbd3}
+.practice .judgement {bottom:27%;z-index:1}
+.practice .judgement #feedback {font:750 clamp(24px,3vw,42px)/1.15 var(--mono);letter-spacing:-.045em}
+.practice .judgement #combo {font:600 22px var(--mono);color:#f0e7f3}
+.practice .keyrow {height:37px;bottom:2px}
+.practice.playing .track {top:clamp(19px,4vh,40px);transform:none;gap:9px}
+.practice.playing .cover {width:42px;height:42px;box-shadow:none}
+.practice.playing .trackinfo h1 {font-size:clamp(15px,1.8vw,25px);line-height:1.15;letter-spacing:-.03em}
+.practice.playing .track .desktop-actions,.practice.playing .desktop-meta {display:none}
+.practice.playing .artist,.practice.playing .trackmode {font-size:11px}
+.practice.playing .stage {background:#0e0e13}
+body:not(.practice) .desktop-actions,body:not(.practice) .desktop-meta,body:not(.practice) .desktop-controls {display:none}
+body:not(.practice) .transport .desktop-help {margin-left:5px;font-size:12px;color:var(--muted)}
+dialog:has(#retry) {background:#1c181f;border-color:#675066;border-radius:10px}
+dialog:has(#retry) .resultHead strong {font-size:46px}
+@media(max-height:540px){.practice .cover{width:76px}.practice .track{gap:9px}.practice .trackinfo h1{font-size:24px}.practice .desktop-meta{margin-top:6px}.track{height:65px;min-height:65px}.inspectBody{padding:10px}.practice .transport{height:30px}}

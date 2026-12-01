@@ -1,6 +1,7 @@
-import {clamp, id, section, snap, collision, recorded, fmt, grade, addPracticeScore, pointsFor, divisors, demoProject, serialize} from './core.js';
+import {clamp, id, section, snap, collision, recorded, fmt, grade, hitWindows, addPracticeScore, pointsFor, divisors, demoProject, serialize} from './core.js';
 import {loadMediaAssets, sampleNames, waveFile} from './samples.js';
 import {icons} from './icons.js';
+import {HitErrorMeter} from './meter.js';
 import {geometry, renderGrid, waveform, palettes} from './render.js';
 import {beatmapTime, savedOffset, tapMeasurement, offsetEstimate} from './offset.js';
 import {StudioAudio, analyzeBuffer} from './audio.js';
@@ -8,6 +9,8 @@ import {restore, persist} from './storage.js';
 import {stageImport, packageMap, download, safeName} from './io.js';
 const $ = id => document.getElementById(id), grid = $('grid'), wave = $('wave'),
       dialog = $('dialog');
+const meter = new HitErrorMeter($('errorMeter'));
+const desktop = location.protocol === 'phaseform:';
 const defaults = {
   smart: true,
   div: 4,
@@ -21,6 +24,7 @@ const defaults = {
   sv: true,
   autoSound: true,
   mirror: false,
+  showErrorMeter: true,
   rate: 1,
   countIn: false
 };
@@ -34,7 +38,8 @@ try {
 const s = {
   p: demoProject(),
   prefs,
-  mode: 'edit',
+  mode: desktop ? 'practice' : 'edit',
+  desktop,
   tool: 'select',
   running: '',
   pos: 15000,
@@ -118,6 +123,7 @@ function refresh() {
   document.body.classList.toggle('practice', practice);
   document.body.classList.toggle('playing', practice && !!s.running);
   $('trackTitle').textContent = s.p.title;
+  if (desktop) updateDesktopScene(practice);
   $('artist').textContent = s.p.artist;
   $('difficulty').textContent = '[' + s.p.version + ']';
   $('wEnd').textContent = fmt(s.duration);
@@ -140,12 +146,13 @@ function refresh() {
   wave.setAttribute('aria-valuemax', Math.ceil(s.duration / 1000));
   $('editorTab').classList.toggle('active', s.mode === 'edit');
   $('playTab').classList.toggle('active', s.mode === 'practice');
-  $('pageTitle').textContent = practice ? '4K / Gameplay' : '4K / Beatmap editor';
-  document.title = practice ? s.p.title + ' · Phaseform' : 'Phaseform · Beatmap editor';
+  $('pageTitle').textContent = desktop && practice ? (suspendedPractice && s.pos < s.duration-1 ? 'Paused' : '4K') : (practice ? '4K / Gameplay' : '4K / Beatmap editor');
+  document.title = practice ? s.p.title + ' · Tap4K' : 'Tap4K · Beatmap editor';
   $('editorTab').setAttribute('aria-pressed', !practice);
   $('playTab').setAttribute('aria-pressed', practice);
   $('editorControls').hidden = practice;
   $('hud').hidden = !practice;
+  $('errorMeter').hidden = !practice || !prefs.showErrorMeter;
   $('toolset').hidden = practice;
   $('record').hidden = practice;
   $('metro').hidden = practice;
@@ -208,7 +215,7 @@ function flush(version = saveRev) {
   clearTimeout(saveTimer);
   const p = structuredClone(s.p);
   delete p._velocity;
-  const chart = {version: 1, p, pos: now(), peaks: s.peaks}, m = mediaDirty ? media : undefined;
+  const chart = {version: 1, p, pos: now(), mode: s.mode, peaks: s.peaks}, m = mediaDirty ? media : undefined;
   mediaDirty = false;
   saveChain = saveChain.catch(() => {})
                   .then(() => persist(chart, m))
@@ -238,7 +245,7 @@ function mappedSound(n) {
         volume * (i === 0 ? 1 : .65))
   })
 }
-function setProject(p, m, b, peaks, pos) {
+function setProject(p, m, b, peaks, pos, mode = 'edit') {
   pause(false);
   s.p = p;
   media = m;
@@ -250,7 +257,8 @@ function setProject(p, m, b, peaks, pos) {
   future = [];
   s.selected = null;
   s.ghost = null;
-  s.mode = 'edit';
+  s.mode = mode;
+  suspendedPractice = false;
   s.judged.clear();
   resetScore();
   refresh()
@@ -258,6 +266,7 @@ function setProject(p, m, b, peaks, pos) {
 function resetScore() {
   score = {count: 0, sum: 0, combo: 0, maxCombo: 0, score: 0, bonus: 100, totalRaw: 0, counts: {}};
   run = null;
+  meter.reset(hitWindows(s.p.od), s.p.notes.some(n => n.end != null));
   s.playFrom = null;
   $('combo').textContent = '';
   $('hitError').textContent = '';
@@ -272,12 +281,14 @@ function initRun(start) {
       (_, l) => s.p.notes.filter(n => n.lane === l && n.t >= start - 2).sort((a, b) => a.t - b.t));
   run = {
     lanes,
+    missWindow: hitWindows(s.p.od)[5],
     total: lanes.flat().reduce((sum, n) => sum + (n.end == null ? 1 : 2), 0),
     index: [0, 0, 0, 0],
     holds: new Map()
   };
 }
 function judge(g, error) {
+  if (Number.isFinite(error)) meter.add(error);
   score.count++;
   score.sum += pointsFor[g];
   score.combo = g === 'MISS' ? 0 : score.combo + 1;
@@ -303,7 +314,7 @@ function finishLane(l, n, g, error) {
   run.holds.delete(l)
 }
 function progressPlay(t) {
-  const limit = (Math.floor(158 + 3 * (10 - s.p.od)) + .5) * prefs.rate;
+  const limit = run.missWindow * prefs.rate;
   for (let l = 0; l < 4; l++) {
     let n;
     while ((n = run.lanes[l][run.index[l]])) {
@@ -332,7 +343,7 @@ function playPress(l, t) {
     return hold.n
   }
   const n = run.lanes[l][run.index[l]],
-        limit = (Math.floor(158 + 3 * (10 - s.p.od)) + .5) * prefs.rate;
+        limit = run.missWindow * prefs.rate;
   if (!n || Math.abs(t - n.t) > limit) return;
   const g = grade((t - n.t) / prefs.rate, s.p.od);
   if (n.end != null) {
@@ -346,7 +357,7 @@ function playRelease(l, t) {
   const h = run.holds.get(l);
   if (!h || !h.down) return;
   h.down = false;
-  const limit = (Math.floor(158 + 3 * (10 - s.p.od)) + .5) * prefs.rate;
+  const limit = run.missWindow * prefs.rate;
   if (t < h.n.end - limit * 1.5) {
     h.broken = true;
     return
@@ -751,7 +762,7 @@ function showSettings(tab = 'audio') {
         '<label class="field">Scroll speed <output id="optionSpeedText">' + prefs.speed.toFixed(1) +
         '×</output><input type="range" id="optionSpeed" min=".5" max="3" step=".1" value="' +
         prefs.speed + '"></label>' + check('mirror', 'Mirror columns') +
-        check('sv', 'Apply beatmap scroll velocity') + check('countIn', 'One-bar count-in');
+        check('showErrorMeter', 'Hit error meter') + check('sv', 'Apply beatmap scroll velocity') + check('countIn', 'One-bar count-in');
   } else {
     body = field(
                'Long note threshold (ms)', 'threshold', prefs.threshold, 'number',
@@ -763,7 +774,7 @@ function showSettings(tab = 'audio') {
       .forEach(b => b.onclick = () => showSettings(b.dataset.section));
   for (const k
            of ['skin', 'kit', 'music', 'hits', 'threshold', 'universalOffset', 'sv', 'autoSound',
-               'rate', 'mirror', 'countIn']) {
+               'rate', 'mirror', 'showErrorMeter', 'countIn']) {
     const el = $(k);
     if (!el) continue;
     el.onchange = () => {
@@ -1091,7 +1102,7 @@ async function doImport(files) {
     const result = await analyzeBuffer(b);
     if (detect && result.points.length) p.points = result.points;
     await prepareAssets(m, p);
-    setProject(p, m, b, result.waveform, 0);
+    setProject(p, m, b, result.waveform, 0, desktop && !detect ? 'practice' : 'edit');
     schedule(true);
     msg(detect ? (result.points.length ?
                       'Detected ' + result.points.length + ' timing point' +
@@ -1241,6 +1252,9 @@ window.addEventListener('keydown', e => {
     return
   }
   if (e.repeat) return;
+  if (desktop && s.mode === 'practice' && e.code === 'Enter' && !s.running) {
+    e.preventDefault(); start('practice'); return;
+  }
   if (s.mode === 'practice' && e.code === 'Escape') {
     e.preventDefault();
     pause();
@@ -1290,6 +1304,42 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 window.addEventListener('pagehide', () => flush());
+function updateDesktopScene(practice) {
+  window.webkit.messageHandlers.gameMode.postMessage(s.mode);
+  const tempos=s.p.points.map(p=>Math.round(60000/p.beat));
+  const low=Math.min(...tempos),high=Math.max(...tempos);
+  $('desktopMeta').textContent=(low===high?low:low+'–'+high)+' BPM · '+fmt(s.duration);
+  const resuming=practice&&suspendedPractice&&s.pos<s.duration-1;
+  $('desktopStartText').textContent=resuming?'Resume':s.pos>=s.duration-1?'Replay':'Start';
+  $('desktopStart').disabled=busy;
+  $('desktopRetry').hidden=!resuming;
+  $('desktopPause').hidden=!s.running;
+}
+function installDesktopScene() {
+  const meta=document.createElement('div');
+  meta.className='desktop-meta';meta.id='desktopMeta';
+  document.querySelector('.trackinfo').append(meta);
+  const actions=document.createElement('div');
+  actions.className='desktop-actions';
+  actions.innerHTML='<button class="btn desktop-start" id="desktopStart"><span id="desktopStartText">Start</span><kbd>↵</kbd></button><button class="desktop-retry" id="desktopRetry" title="Retry from start (R)">Retry</button>';
+  document.querySelector('.track').append(actions);
+  $('desktopStart').onclick=()=>start('practice');
+  $('desktopRetry').onclick=()=>{seek(0);start('practice')};
+  const controls=document.createElement('div');controls.className='desktop-controls';
+  controls.innerHTML='<button id="desktopPause" title="Pause (Esc)">Pause <kbd>Esc</kbd></button><button id="desktopKeys">Controls</button>';
+  document.querySelector('.transport').prepend(controls);
+  $('desktopPause').onclick=()=>pause();
+  $('desktopKeys').onclick=()=>$('shortcuts').click();
+}
+if (desktop) {
+  installDesktopScene();
+  window.phaseformSaveBeforeQuit = async () => {
+    blur();
+    flush();
+    await saveChain;
+    if ($('saveText').textContent === 'Export to save') throw Error('Export the beatmap to keep a copy.');
+  };
+}
 new ResizeObserver(() => dirty = true).observe(grid);
 new ResizeObserver(() => dirty = true).observe(wave);
 icons();
@@ -1306,7 +1356,7 @@ async function boot() {
       try {
         const b = await audio().ctx.decodeAudioData(await cached.media.blob.arrayBuffer());
         await prepareAssets(cached.media, cached.chart.p);
-        setProject(cached.chart.p, cached.media, b, cached.chart.peaks, cached.chart.pos);
+        setProject(cached.chart.p, cached.media, b, cached.chart.peaks, cached.chart.pos, desktop && cached.chart.mode === 'practice' ? 'practice' : 'edit');
         $('saveText').textContent = 'Saved locally';
         return
       } catch {
@@ -1324,7 +1374,7 @@ async function boot() {
       for (let j = a; j < z; j += 4) sum += samples[j] * samples[j];
       peaks[i] = Math.min(1, Math.sqrt(sum / ((z - a) / 4)) * 3.65)
     }
-    setProject(s.p, {blob, archive: null, chartPath: null}, b, peaks, 15000);
+    setProject(s.p, {blob, archive: null, chartPath: null}, b, peaks, desktop ? 0 : 15000, desktop ? 'practice' : 'edit');
     mediaDirty = true;
   } catch (e) {
     msg(e.message)

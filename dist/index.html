@@ -2,12 +2,12 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#101014"><title>Phaseform · Beatmap editor</title>
+  <meta name="theme-color" content="#101014"><title>Tap4K · Beatmap editor</title>
   <link rel="icon" href="./assets/mark.svg"><link rel="stylesheet" href="./style.css">
 </head>
 <body>
 <header class="top">
-  <div class="brand"><img src="./assets/mark.svg" alt=""><span>Phaseform</span></div>
+  <div class="brand"><img src="./assets/mark.svg" alt=""><span>Tap4K</span></div>
   <span class="navdivider"></span>
   <nav aria-label="Game mode">
     <button id="editorTab" class="tab active">Edit</button><button id="playTab" class="tab">Play</button>
@@ -23,7 +23,7 @@
   <section class="track" aria-label="Current beatmap">
     <img class="cover" id="cover" src="./assets/cover.svg" alt="Beatmap background">
     <div class="trackinfo"><div class="trackmode" id="pageTitle">4K / Beatmap editor</div>
-      <h1 id="trackTitle">Violet Horizon</h1><div class="artist"><span id="artist">Phaseform</span> <span class="difficulty" id="difficulty"></span></div>
+      <h1 id="trackTitle">Violet Horizon</h1><div class="artist"><span id="artist">Tap4K</span> <span class="difficulty" id="difficulty"></span></div>
     </div>
     <div class="wavewrap"><div class="wavehead"><span>Timeline</span><strong><span id="wTime">00:15</span><em> / </em><span id="wEnd">01:00</span></strong></div>
       <canvas id="wave" aria-label="Song timeline" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="60" aria-valuenow="15"></canvas>
@@ -46,6 +46,17 @@
         <div id="hud" class="hud" hidden><strong id="hudScore">0000000</strong><span id="hudAccuracy">100.00%</span></div>
         <div class="judgement"><div id="feedback"></div><div id="combo"></div><small id="hitError"></small></div>
         <div class="keyrow" id="keyrow"></div>
+      </div>
+      <div id="errorMeter" class="error-meter" hidden>
+        <span aria-hidden="true">Early</span>
+        <svg viewBox="0 0 240 22" role="img" aria-label="Hit error meter" width="240" height="22">
+          <title id="errorSummary">Hit error meter. Centre is on time.</title>
+          <g id="errorBands"></g>
+          <path d="M120 7v13" stroke="#d8d4df"/>
+          <g id="errorTicks"></g>
+          <path id="errorMean" d="M-4 1h8L0 6Z" fill="#fff" visibility="hidden"/>
+        </svg>
+        <span aria-hidden="true">Late</span>
       </div>
       <div class="song-progress" aria-hidden="true"><b id="songProgress"></b></div>
       <div class="transport">

@@ -1,6 +1,6 @@
-# Phaseform
+# Tap4K
 
-Phaseform is a standalone 4K rhythm game and beatmap editor. It runs on a static HTTPS host and keeps the current song and chart in browser storage. The included track **Violet Horizon** is an original 128 BPM synth composition with an editable demo chart.
+Tap4K is a standalone 4K rhythm game and beatmap editor. It runs on a static HTTPS host and keeps the current song and chart in browser storage. The included track **Violet Horizon** is an original 128 BPM synth composition with an editable demo chart.
 
 ## Map a song
 
@@ -34,3 +34,11 @@ osu!mania maps combine a lane index with an audio timestamp and, for long notes,
 Practice uses the classic native-mania timing bands and a wider hold-release window. The scoring weights follow osu!’s published base and bonus scheme. [osu! timing windows](https://github.com/ppy/osu/blob/master/osu.Game.Rulesets.Mania/Scoring/ManiaHitWindows.cs) · [Hold-note handling](https://github.com/ppy/osu/blob/master/osu.Game.Rulesets.Mania/Objects/Drawables/DrawableHoldNoteTail.cs) · [Mania ScoreV1](https://osu.ppy.sh/wiki/en/Gameplay/Score/ScoreV1/osu%21mania)
 
 The ten-agent hosting and architecture plan is in [PLAN.md](PLAN.md). Production publishes the same static directory used for local tests. Only app files are served by the host. File decoding, onset analysis, playback, chart editing, autosave and package generation run on the device.
+
+## Mac app
+
+Open **build/Tap4K.app** in Finder to run the standalone Mac version. You can also drag it into Applications. It bundles the editor, four-key gameplay, demo audio and hitsounds, and uses the system WebKit renderer inside a Swift/AppKit window. All app resources load from the bundle. Imported music, beat detection and autosave stay on the Mac.
+
+Use **File → Import** (⌘O) for an audio file or beatmap, **File → Export Beatmap** (⌘S) to save a chart or package, and **Tap4K → Settings** (⌘,) for calibration. To bring a website session across, export its .osz, import that file in the Mac app and enter your universal offset once.
+
+The universal binary targets macOS 14 or later on Apple silicon and Intel. With Apple's Command Line Tools installed, run `./macos/build.sh` to rebuild or `./macos/test.sh` to run the offline Mac integration check. The local build uses an ad-hoc signature. Public distribution would require Developer ID signing and notarization for the usual Gatekeeper experience.

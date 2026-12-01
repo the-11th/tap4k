@@ -36,7 +36,7 @@ export async function stageImport(files, choose) {
       p = {
         title: blob.name.replace(/\.[^.]+$/, ''),
         artist: 'Unknown artist',
-        creator: 'Phaseform',
+        creator: 'Tap4K',
         version: '4K',
         audioName: blob.name,
         points: [{t: 0, beat: 500, meter: 4}],

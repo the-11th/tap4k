@@ -70,7 +70,7 @@ function velocityMap(p) {
 }
 export function geometry(c, s, t) {
   const w = c.clientWidth, h = c.clientHeight,
-        width = Math.round(Math.min(430, w * (w < 470 ? .72 : .56)) / 4) * 4,
+        width = Math.round((s.desktop && s.mode === 'practice' ? Math.min(420, h*.55, w*.38) : Math.min(430,w*(w<470?.72:.56))) / 4)*4,
         left = Math.floor((w - width) / 2), hit = h - 47,
         scale = (h - 55) / (s.mode === 'practice' ? 1350 : 3300) * s.prefs.speed,
         vel = s.mode === 'practice' && s.prefs.sv ? velocityMap(s.p) : null;
@@ -98,8 +98,8 @@ export function geometry(c, s, t) {
 export function renderGrid(c, s, t) {
   const {g, w, h} = surface(c), geo = geometry(c, s, t), {left, width, col, hit, y} = geo;
   const colors = palettes[s.prefs.skin] ?? palettes.Orchid;
-  g.fillStyle = '#101015';
-  g.fillRect(0, 0, w, h);
+  if(s.desktop&&s.mode==='practice')g.clearRect(0,0,w,h);
+  else {g.fillStyle='#101015';g.fillRect(0,0,w,h)}
   for (let l = 0; l < 4; l++) {
     g.fillStyle = ['#1a1920', '#17161e', '#17161e', '#1a1920'][l];
     g.fillRect(left + l * col, 0, col, h);

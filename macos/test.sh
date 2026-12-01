@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+stage=$(mktemp -d "${TMPDIR:-/tmp}/phaseform-check.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
+qa="$stage/Tap4KCheck.app"
+mkdir -p "$qa/Contents/MacOS" "$qa/Contents/Resources"
+cp -R dist "$qa/Contents/Resources/Studio"
+cp macos/desktop.css "$qa/Contents/Resources/Studio/desktop.css"
+/usr/bin/sed -i '' 's|</head>|<link rel="stylesheet" href="./desktop.css"></head>|' "$qa/Contents/Resources/Studio/index.html"
+cp macos/Info.plist "$qa/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier app.phaseform.offlinecheck' "$qa/Contents/Info.plist"
+xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -module-cache-path "${TMPDIR:-/tmp}/phaseform-swift-modules" macos/tests/main.swift macos/{PlayerWindow,LocalResources,GameToolbar}.swift -o "$qa/Contents/MacOS/Tap4K"
+codesign --force --sign - --entitlements macos/entitlements.plist "$qa"
+"$qa/Contents/MacOS/Tap4K"

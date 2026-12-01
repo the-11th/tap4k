@@ -1,0 +1,73 @@
+import AppKit
+import WebKit
+
+@MainActor
+final class Application: NSObject, NSApplicationDelegate {
+    private var player: PlayerWindow!
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let root = Bundle.main.resourceURL!.appendingPathComponent("Studio", isDirectory: true)
+        player = PlayerWindow(resources: root)
+        let bar = NSMenu()
+        func menu(_ name: String) -> NSMenu {
+            let parent = NSMenuItem()
+            let child = NSMenu(title: name)
+            parent.submenu = child
+            bar.addItem(parent)
+            return child
+        }
+        let app = menu("Tap4K")
+        app.addItem(withTitle: "About Tap4K", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target = self
+        app.addItem(.separator())
+        app.addItem(withTitle: "Quit Tap4K", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let file = menu("File")
+        file.addItem(withTitle: "Import…", action: #selector(openChart), keyEquivalent: "o").target = self
+        file.addItem(withTitle: "Export Beatmap…", action: #selector(exportChart), keyEquivalent: "s").target = self
+        file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let edit = menu("Edit")
+        for (name, action, key) in [("Cut","cut:","x"),("Copy","copy:","c"),("Paste","paste:","v"),("Select All","selectAll:","a")] {
+            edit.addItem(withTitle: name, action: NSSelectorFromString(action), keyEquivalent: key)
+        }
+        let view = menu("View")
+        view.addItem(withTitle: "Play", action: #selector(playMode), keyEquivalent: "1").target = self
+        view.addItem(withTitle: "Beatmap Editor", action: #selector(editMode), keyEquivalent: "2").target = self
+        view.addItem(.separator())
+        let full = view.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
+        full.keyEquivalentModifierMask = [.control,.command]
+        NSApp.mainMenu = bar
+        player.open()
+        NSApp.activate(ignoringOtherApps: true)
+    }
+    @objc func playMode() { player.command("playTab") }
+    @objc func editMode() { player.command("editorTab") }
+    @objc func settings() { player.command("settings") }
+    @objc func openChart() { player.command("importBtn") }
+    @objc func exportChart() { player.command("exportBtn") }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let player else { return .terminateNow }
+        Task {
+            do {
+                _ = try await player.web.callAsyncJavaScript("if (window.phaseformSaveBeforeQuit) await window.phaseformSaveBeforeQuit(); return true", arguments: [:], in: nil, contentWorld: .page)
+                sender.reply(toApplicationShouldTerminate: true)
+            } catch {
+                let alert = NSAlert(error: error)
+                alert.messageText = "The session could not be saved."
+                alert.addButton(withTitle: "Return to Tap4K")
+                alert.addButton(withTitle: "Quit Anyway")
+                player.window.makeKeyAndOrderFront(nil)
+                alert.beginSheetModal(for: player.window) { sender.reply(toApplicationShouldTerminate: $0 == .alertSecondButtonReturn) }
+            }
+        }
+        return .terminateLater
+    }
+}
+MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    let delegate = Application()
+    app.setActivationPolicy(.regular)
+    app.delegate = delegate
+    withExtendedLifetime(delegate) { app.run() }
+}
