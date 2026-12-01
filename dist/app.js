@@ -1554,6 +1554,7 @@ if (desktop) {
   };
 }
 const frameClock = new FrameClock(loop);
+document.fonts.ready.then(() => { dirty = true });
 new ResizeObserver(() => dirty = true).observe(grid);
 new ResizeObserver(() => dirty = true).observe(wave);
 icons();

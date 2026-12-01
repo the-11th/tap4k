@@ -94,7 +94,7 @@ export function renderGrid(c, s, t) {
   const index = chartIndex(s.p);
   const bottomTime = geo.time(hit + 24), topTime = geo.time(-16);
   const start = Math.max(0, bottomTime), end = Math.min(s.duration, topTime), points = s.p.points;
-  g.font = '10px ui-monospace, monospace';
+  g.font = '10px "Orbitron figures", sans-serif';
   g.textAlign = 'right';
   const firstSection = Math.max(0, partitionPoint(points, p => p.t <= start) - 1);
   for (let idx = firstSection; idx < points.length; idx++) {
