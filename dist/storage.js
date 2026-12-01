@@ -1,29 +1,50 @@
 let opening;
 function db() {
-  return opening ??= new Promise((res, rej) => {
-           const r = indexedDB.open('phaseform-studio', 1);
-           r.onupgradeneeded = () => r.result.createObjectStore('studio');
-           r.onsuccess = () => res(r.result);
-           r.onerror = () => rej(r.error)
-         })
+  return opening ??= new Promise((resolve, reject) => {
+    const request = indexedDB.open('phaseform-studio', 2);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      for (const store of ['studio', 'charts', 'media', 'songs'])
+        if (!database.objectStoreNames.contains(store)) database.createObjectStore(store);
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
 }
-export async function restore() {
-  const d = await db();
-  return new Promise((res, rej) => {
-    const tx = d.transaction('studio'), s = tx.objectStore('studio'), chart = s.get('chart'),
-          media = s.get('media');
-    tx.oncomplete = () => res(chart.result ? {chart: chart.result, media: media.result} : null);
-    tx.onerror = () => rej(tx.error)
-  })
+function completion(tx) {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = resolve;
+    tx.onabort = tx.onerror = () => reject(tx.error);
+  });
 }
-export async function persist(chart, media) {
-  const d = await db();
-  return new Promise((res, rej) => {
-    const tx = d.transaction('studio', 'readwrite'), s = tx.objectStore('studio');
-    s.put(chart, 'chart');
-    if (media !== undefined) s.put(media, 'media');
-    tx.oncomplete = res;
-    tx.onerror = () => rej(tx.error);
-    tx.onabort = () => rej(tx.error)
-  })
+export async function restore(key) {
+  const database = await db();
+  if (!key) {
+    const tx = database.transaction('studio'), studio = tx.objectStore('studio');
+    const active = studio.get('active'), chart = studio.get('chart'), media = studio.get('media');
+    await completion(tx);
+    if (!active.result) return chart.result ? {chart: chart.result, media: media.result} : null;
+    key = active.result;
+  }
+  const tx = database.transaction(['charts', 'media']);
+  const chart = tx.objectStore('charts').get(key), media = tx.objectStore('media').get(key);
+  await completion(tx);
+  return chart.result ? {chart: chart.result, media: media.result} : null;
+}
+export async function listSongs() {
+  const tx = (await db()).transaction('songs'), entries = tx.objectStore('songs').getAll();
+  await completion(tx);
+  return entries.result;
+}
+export async function persist(chart, media, summary) {
+  const tx = (await db()).transaction(['studio', 'charts', 'media', 'songs'], 'readwrite');
+  const studio = tx.objectStore('studio');
+  tx.objectStore('charts').put(chart, summary.key);
+  tx.objectStore('songs').put(summary, summary.key);
+  if (media !== undefined) tx.objectStore('media').put(media, summary.key);
+  studio.put(summary.key, 'active');
+  // Retire the single-session storage only when its replacement transaction commits.
+  studio.delete('chart');
+  studio.delete('media');
+  await completion(tx);
 }

@@ -11,7 +11,7 @@ cp macos/desktop.css "$app/Contents/Resources/Studio/desktop.css"
 cp macos/Info.plist "$app/Contents/Info.plist"
 export CLANG_MODULE_CACHE_PATH="${TMPDIR:-/tmp}/phaseform-swift-modules"
 for arch in arm64 x86_64; do
-  xcrun swiftc -O -swift-version 5 -target "$arch-apple-macos14.0" -module-cache-path "$CLANG_MODULE_CACHE_PATH" macos/{main,PlayerWindow,LocalResources,GameToolbar}.swift -o "$stage/$arch"
+  xcrun swiftc -O -swift-version 5 -target "$arch-apple-macos14.0" -module-cache-path "$CLANG_MODULE_CACHE_PATH" macos/{main,PlayerWindow,LocalResources}.swift -o "$stage/$arch"
 done
 xcrun lipo -create "$stage/arm64" "$stage/x86_64" -output "$app/Contents/MacOS/Tap4K"
 xcrun swift -module-cache-path "$CLANG_MODULE_CACHE_PATH" macos/AppIcon.swift "$stage/icon.iconset"

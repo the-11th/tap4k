@@ -6,7 +6,6 @@ import UniformTypeIdentifiers
 class PlayerWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     let window: NSWindow
     let web: WKWebView
-    private let gameToolbar = GameToolbar()
     private var saves: [ObjectIdentifier: (staged: URL, destination: URL)] = [:]
 
     init(resources: URL, store: WKWebsiteDataStore? = nil) {
@@ -27,7 +26,6 @@ class PlayerWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDele
         window.isReleasedWhenClosed = false
         window.collectionBehavior = [.fullScreenPrimary]
         window.contentView = web
-        gameToolbar.install(on: self)
         window.center()
         window.setFrameAutosaveName("Phaseform.MainWindow")
     }
@@ -93,7 +91,7 @@ class PlayerWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDele
 
     func command(_ id: String) {
         // Only fixed menu identifiers are passed here.
-        web.evaluateJavaScript("if (!document.querySelector('dialog[open]')) document.getElementById('\(id)')?.click(); window.webkit.messageHandlers.gameMode.postMessage(document.body.classList.contains('practice')?'practice':'edit'); true")
+        web.evaluateJavaScript("if (!document.querySelector('dialog[open]')) document.getElementById('\(id)')?.click(); true")
         window.makeFirstResponder(web)
     }
 }

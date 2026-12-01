@@ -1,4 +1,15 @@
 const paths = {
+  songStack: 'm3 8 13-5 5 3-13 5z M3 12l5 3 13-5M3 16l5 3 13-5',
+  columns: 'M3 4v16m6-16v16m6-16v16m6-16v16 M2 13h3m3-5h3m3 8h3m3-10h3',
+  launch: 'm5 4 14 8-14 8 3-8z M2 8h2m-3 8h3',
+  mapEdit: 'M3 5v14m5-14v11m5-11v4 M2 12h3m2-4h3m2-3h3 M11 16l8-8 3 3-8 8-4 1z',
+  importSong: 'M3 6h6l2 3h3 M3 6v14h18v-7 M18 2v11m-4-4 4 4 4-4',
+  exportSong: 'M3 6h6l2 3h2 M3 6v14h18v-7 M18 13V2m-4 4 4-4 4 4',
+  mix: 'M4 5v14m8-17v20m8-17v14 M2 9h4v3H2zm8 5h4v3h-4zm8-8h4v3h-4z',
+  search: 'M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0m-2 5 6 6',
+  clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 6v6l4 2',
+  pulse: 'M2 13h4l3-7 4 13 3-9 2 3h4',
+  retry: 'M4 10a8 8 0 1 1 0 5M3 4v6h6',
   sliders: 'M4 7h6m4 0h6M4 17h10m4 0h2M10 4v6m4 4v6',
   game:
       'M7 7h10c2 0 3 1 4 5l1 4c0 3-3 4-5 2l-2-2H9l-2 2c-2 2-5 1-5-2l1-4c1-4 2-5 4-5z M6 11v4m-2-2h4m8-1h.1m3 2h.1',

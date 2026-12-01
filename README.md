@@ -1,6 +1,6 @@
 # Tap4K
 
-Tap4K is a standalone 4K rhythm game and beatmap editor. It runs on a static HTTPS host and keeps the current song and chart in browser storage. The included track **Violet Horizon** is an original 128 BPM synth composition with an editable demo chart.
+Tap4K is a standalone 4K rhythm game and beatmap editor. On Mac it opens to **Song select** with three playable tracks: Violet Horizon, Tidal Glass, and Afterburn. Search by song, artist, mapper, or difficulty. Use ↑ and ↓ to select a beatmap and Enter to play it. The headphones button previews the selection. **Edit** opens its chart at the saved cursor. Imported songs and edits are stored locally.
 
 ## Map a song
 
@@ -9,7 +9,7 @@ Tap4K is a standalone 4K rhythm game and beatmap editor. It runs on a static HTT
 3. Adaptive beat snap considers straight subdivisions from a full beat through a sixteenth of a beat, plus thirds, sixths and twelfths. Turn Adaptive beat snap off to lock recording and drawing to the displayed division. An eighth note is half a quarter-note beat. The 1/3 beat grid gives eighth-note triplets.
 4. Use the pencil to place a tap or drag out a hold. The pointer moves notes between lanes and times, or resizes a hold from its far end. Double-click a note for its exact times and hitsound additions. The eraser, Delete, undo and redo support corrections. Scroll the playfield to inspect another passage.
 5. Switch to **Play** and press **Play**. Press and release holds at the judgement line. Six timing grades, accuracy, combo and a million-point practice score track the run from the selected cursor. Settings include three note skins, scroll speed, playback rate, mirrored lanes, one-bar count-in, three hitsound kits, two volume controls, a long note threshold and universal offset.
-6. **Export** downloads an .osz package with the song and chart, or a standalone .osu chart. New packages can include the selected hitsound. Export before replacing a session or clearing browser storage.
+6. **Export** downloads an .osz package with the song and chart, or a standalone .osu chart. New packages can include the selected hitsound. Export to back up your work before clearing app data.
 
 ## Universal offset
 

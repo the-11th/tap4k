@@ -26,7 +26,7 @@ import WebKit
             if (try? await player.web.evaluateJavaScript(expression)) as? Bool == true { return }
             try await Task.sleep(nanoseconds: 150_000_000)
         }
-        let status = try? await player.web.evaluateJavaScript("document.querySelector('#toast')?.textContent")
+        let status = try? await player.web.evaluateJavaScript("JSON.stringify([document.body.className,document.visibilityState,document.querySelector('#trackTitle')?.textContent,document.querySelector('#toast')?.textContent,document.querySelector('#desktopStartText')?.textContent,document.querySelector('#preciseTime')?.textContent])")
         throw NSError(domain: "Tap4K test", code: 1, userInfo: [NSLocalizedDescriptionKey: "Timed out: " + expression + " " + String(describing: status)])
     }
     func run() async throws {
@@ -37,14 +37,47 @@ import WebKit
         store.proxyConfigurations = [offline]
         let root = Bundle.main.resourceURL!.appendingPathComponent("Studio")
         player = TestWindow(resources: root, store: store)
+        if ProcessInfo.processInfo.environment["TAP4K_TEST_BACKGROUND"] == "1" {
+            // Drive the same gameplay handlers when macOS occludes the automation window.
+            // The default test run exercises the real window focus and visibility events.
+            let foreground = WKUserScript(source: """
+                Object.defineProperty(document,'hidden',{get:()=>false});
+                window.requestAnimationFrame=callback=>setTimeout(()=>callback(performance.now()),16);
+                window.addEventListener('blur',e=>e.stopImmediatePropagation(),true);
+                """, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+            player.web.configuration.userContentController.addUserScript(foreground)
+        }
         player.open()
         NSApp.activate(ignoringOtherApps: true)
         try await waitFor("document.querySelector('#saveText')?.textContent === 'Saved locally'")
-        try await waitFor("document.body.classList.contains('practice') && getComputedStyle(document.querySelector('.top')).display==='none'")
-        assert(player.window.toolbar != nil)
+        try await waitFor("document.body.classList.contains('selecting') && document.querySelectorAll('.song-row').length===3")
+        assert(player.window.toolbar == nil)
+        if ProcessInfo.processInfo.environment["TAP4K_TEST_SCREENSHOT"] == "1" {
+            let image = try await player.web.takeSnapshot(configuration: nil)
+            if let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+                let path = FileManager.default.temporaryDirectory.appendingPathComponent("song-select.png")
+                try png.write(to: path)
+                print("Screenshot:", path.path)
+            }
+        }
         _ = try await evaluate("""
-            document.querySelector('#rewind').click();
-            document.querySelector('#play').click(); return true;
+            const list=document.querySelector('#songList'), search=document.querySelector('#songSearch');
+            if (!document.querySelector('#dockSongs svg') || !document.querySelector('#songPlay svg')) throw Error('Missing in-game buttons');
+            search.value='tidal';search.dispatchEvent(new Event('input'));
+            if(list.children.length!==1 || document.querySelector('#selectTitle').textContent!=='Tidal Glass') throw Error('Search failed');
+            document.querySelector('#songPreview').click();
+            return true;
+            """)
+        try await waitFor("document.querySelector('#songPreview').getAttribute('aria-pressed')==='true'")
+        _ = try await evaluate("""
+            document.querySelector('#songEdit').click(); return true;
+            """)
+        try await waitFor("!document.body.classList.contains('selecting') && document.querySelector('#trackTitle').textContent==='Tidal Glass' && !document.body.classList.contains('practice')")
+        player.command("dockSongs")
+        try await waitFor("document.body.classList.contains('selecting')")
+        _ = try await evaluate("""
+            document.querySelector('.song-row[data-key="violet-horizon"]').click();
+            document.querySelector('#songPlay').click();return true;
             """)
         try await waitFor("document.body.classList.contains('playing')")
         _ = try await evaluate("""
@@ -119,19 +152,21 @@ import WebKit
             return true;
             """,args:["encoded":bytes.base64EncodedString()])
         player.web.reload()
+        try await waitFor("document.body.classList.contains('selecting')")
         try await waitFor("document.querySelector('#trackTitle')?.textContent === 'Offline check' && document.querySelector('#saveText').textContent === 'Saved locally'")
         _ = try await evaluate("""
             document.querySelector('#settings').click();
             if(document.querySelector('#universalOffset').value!=='34') throw Error('Offset restore failed');
-            document.querySelector('#closeDialog').click();document.querySelector('#rewind').click();
-            document.querySelector('#playTab').click();window.dispatchEvent(new KeyboardEvent('keydown',{code:'Enter',bubbles:true}));return true;
+            document.querySelector('#closeDialog').click();
+            if(document.querySelectorAll('.song-row').length!==4 || document.querySelector('#selectTitle').textContent!=='Offline check') throw Error('Library did not persist the selected import');
+            document.querySelector('#songPlay').click();return true;
             """)
-        try await waitFor("document.querySelector('#preciseTime').textContent.startsWith('00:01') && document.body.classList.contains('playing')")
+        try await waitFor("document.querySelector('#preciseTime').textContent >= '00:01.000' && document.body.classList.contains('playing')")
         _ = try await evaluate("window.dispatchEvent(new KeyboardEvent('keydown',{code:'Escape',bubbles:true}));return true")
         try await waitFor("document.querySelector('#desktopStartText').textContent==='Resume' && !document.body.classList.contains('playing')")
         player.command("editorTab")
         try await waitFor("!document.body.classList.contains('practice') && !document.querySelector('#editorControls').hidden")
-        print("Verified native toolbar, desktop play/pause, bundled demo, MP3 analysis, DFJK tap and hold recording, native file export, autosave, calibration preference and gameplay.")
+        print("Verified song search, bundled charts, library persistence, in-game controls, desktop play/pause, bundled demo, MP3 analysis, DFJK tap and hold recording, native file export, autosave, calibration preference and gameplay.")
     }
 }
 MainActor.assumeIsolated {

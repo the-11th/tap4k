@@ -30,6 +30,7 @@ final class Application: NSObject, NSApplicationDelegate {
             edit.addItem(withTitle: name, action: NSSelectorFromString(action), keyEquivalent: key)
         }
         let view = menu("View")
+        view.addItem(withTitle: "Song Select", action: #selector(songSelect), keyEquivalent: "0").target = self
         view.addItem(withTitle: "Play", action: #selector(playMode), keyEquivalent: "1").target = self
         view.addItem(withTitle: "Beatmap Editor", action: #selector(editMode), keyEquivalent: "2").target = self
         view.addItem(.separator())
@@ -39,6 +40,7 @@ final class Application: NSObject, NSApplicationDelegate {
         player.open()
         NSApp.activate(ignoringOtherApps: true)
     }
+    @objc func songSelect() { player.command("dockSongs") }
     @objc func playMode() { player.command("playTab") }
     @objc func editMode() { player.command("editorTab") }
     @objc func settings() { player.command("settings") }

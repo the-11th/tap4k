@@ -5,12 +5,15 @@ import {HitErrorMeter} from './meter.js';
 import {geometry, renderGrid, waveform, palettes} from './render.js';
 import {beatmapTime, savedOffset, tapMeasurement, offsetEstimate} from './offset.js';
 import {StudioAudio, analyzeBuffer} from './audio.js';
-import {restore, persist} from './storage.js';
+import {SongSelect} from './library.js';
+import {bundledSongs, songSummary, waveformPeaks} from './songs.js';
+import {restore, persist, listSongs} from './storage.js';
 import {stageImport, packageMap, download, safeName} from './io.js';
 const $ = id => document.getElementById(id), grid = $('grid'), wave = $('wave'),
       dialog = $('dialog');
 const meter = new HitErrorMeter($('errorMeter'));
 const desktop = location.protocol === 'phaseform:';
+let library, previewSource, previewGeneration = 0;
 const defaults = {
   smart: true,
   div: 4,
@@ -147,7 +150,7 @@ function refresh() {
   $('editorTab').classList.toggle('active', s.mode === 'edit');
   $('playTab').classList.toggle('active', s.mode === 'practice');
   $('pageTitle').textContent = desktop && practice ? (suspendedPractice && s.pos < s.duration-1 ? 'Paused' : '4K') : (practice ? '4K / Gameplay' : '4K / Beatmap editor');
-  document.title = practice ? s.p.title + ' · Tap4K' : 'Tap4K · Beatmap editor';
+  document.title = library?.visible ? 'Song select · Tap4K' : practice ? s.p.title + ' · Tap4K' : 'Tap4K · Beatmap editor';
   $('editorTab').setAttribute('aria-pressed', !practice);
   $('playTab').setAttribute('aria-pressed', practice);
   $('editorControls').hidden = practice;
@@ -215,10 +218,12 @@ function flush(version = saveRev) {
   clearTimeout(saveTimer);
   const p = structuredClone(s.p);
   delete p._velocity;
+  const key = p.libraryKey;
+  const summary = songSummary(key, p, s.duration, media.artwork || bundledSongs.get(key)?.artwork);
   const chart = {version: 1, p, pos: now(), mode: s.mode, peaks: s.peaks}, m = mediaDirty ? media : undefined;
   mediaDirty = false;
   saveChain = saveChain.catch(() => {})
-                  .then(() => persist(chart, m))
+                  .then(() => persist(chart, m, summary))
                   .then(() => {
                     if (version === saveRev) $('saveText').textContent = 'Saved locally'
                   })
@@ -232,8 +237,22 @@ async function prepareAssets(m, p) {
   const next = await loadMediaAssets(m, p, audio().ctx);
   if (assets.cover) URL.revokeObjectURL(assets.cover);
   assets = next;
-  $('cover').src = assets.cover || './assets/cover.svg';
-  $('cover').alt = assets.cover ? 'Beatmap artwork' : 'Violet synthwave landscape illustration';
+  if (assets.cover && !m.artwork) {
+    try {
+      const img = new Image();
+      img.src = assets.cover;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      const scale = Math.min(1, 480 / Math.max(img.width,img.height));
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+      m.artwork = await new Promise(resolve => canvas.toBlob(resolve,'image/jpeg',.78));
+    } catch {}
+  }
+  $('cover').src = assets.cover || bundledSongs.get(p.libraryKey)?.artwork ||
+      (p.demo ? './assets/cover.svg' : './assets/mark.svg');
+  $('cover').alt = assets.cover ? 'Beatmap artwork' : 'Track artwork';
 }
 function mappedSound(n) {
   const {names, volume} = sampleNames(n, s.p);
@@ -247,6 +266,7 @@ function mappedSound(n) {
 }
 function setProject(p, m, b, peaks, pos, mode = 'edit') {
   pause(false);
+  p.libraryKey ||= p.demo ? 'violet-horizon' : id();
   s.p = p;
   media = m;
   buffer = b;
@@ -299,7 +319,8 @@ function judge(g, error) {
   $('hitError').textContent = Number.isFinite(error) && Math.abs(error) > 16 ?
       Math.round(Math.abs(error)) + ' ms ' + (error < 0 ? 'early' : 'late') :
       '';
-  $('feedback').style.color = g === 'MISS' ? '#ee92a9' : '#e6d0ff';
+  $('feedback').style.color = {MAX:'#d2f6ff','300':'#adede2','200':'#b1dbab',
+                               '100':'#ffe09f','50':'#eebaa2',MISS:'#ff92b2'}[g];
   clearTimeout(feedbackTimer);
   feedbackTimer = setTimeout(() => {
     $('feedback').textContent = '';
@@ -434,7 +455,7 @@ function seek(t) {
   if (!initial) schedule()
 }
 function press(l, stamp) {
-  if (busy || dialog.open || s.pressed.has(l) || leadStart) return;
+  if (library?.visible || busy || dialog.open || s.pressed.has(l) || leadStart) return;
   let t = chartClock(stamp);
   if (s.running === 'record') {
     t = clamp(t, 0, s.duration);
@@ -501,7 +522,9 @@ function showResults() {
           '</strong><span>Accuracy</span></div><div class="row"><span>' + score.score +
           ' points</span><span>' + score.maxCombo +
           ' max combo</span></div><div class="resultsGrid">' + rows +
-          '</div><button class="btn bright" id="retry">Retry</button>');
+          '</div><div class="row"><button class="btn bright" id="retry"><i data-i="retry"></i>Retry</button>' +
+          (desktop ? '<button class="btn" id="resultSongs"><i data-i="songStack"></i>Song select</button>' : '') + '</div>');
+  if ($('resultSongs')) $('resultSongs').onclick = () => {dialog.close();showSongSelect()};
   $('retry').onclick = () => {
     dialog.close();
     seek(0);
@@ -522,6 +545,7 @@ function removeSelected() {
   commit(b)
 }
 function loop() {
+  if (library?.visible) { requestAnimationFrame(loop); return }
   let t = now();
   if (s.running && leadStart) {
     const remaining = leadStart.pos - sound.now();
@@ -699,6 +723,7 @@ wave.onkeydown = e => {
   }
 };
 function modal(title, html) {
+  stopSongPreview();
   pause();
   $('dialogTitle').textContent = title;
   $('dialogBody').innerHTML = html;
@@ -1091,17 +1116,20 @@ function chooseChart(names) {
 }
 async function doImport(files) {
   if (!files.length || busy) return;
+  stopSongPreview();
   pause();
   busy = true;
   const prev = $('saveText').textContent;
   $('saveText').textContent = 'Reading audio…';
   try {
+    await saveCurrentSong();
     const {p, media: m, detect} = await stageImport(files, chooseChart),
                         b = await audio().ctx.decodeAudioData(await m.blob.arrayBuffer());
     $('saveText').textContent = 'Analyzing beats…';
     const result = await analyzeBuffer(b);
     if (detect && result.points.length) p.points = result.points;
     await prepareAssets(m, p);
+    library?.hide();
     setProject(p, m, b, result.waveform, 0, desktop && !detect ? 'practice' : 'edit');
     schedule(true);
     msg(detect ? (result.points.length ?
@@ -1114,14 +1142,15 @@ async function doImport(files) {
     msg(e.message || 'Could not import this file.')
   } finally {
     busy = false;
-    $('fileInput').value = ''
+    $('fileInput').value = '';
+    refresh()
   }
 }
 $('importBtn').onclick = () => {
   if (busy) return;
   modal(
       'Import',
-      '<button class="optionButton" id="pickAudio"><i data-i="audio"></i><span>Import audio<small>MP3, WAV or Ogg · Detect tempo changes</small></span></button><button class="optionButton" id="pickMap"><i data-i="lanes"></i><span>Open a beatmap<small>.osz package or .osu chart with its audio file</small></span></button><p>Import opens a new session. Export your current beatmap first if you want to keep it.</p>');
+      '<button class="optionButton" id="pickAudio"><i data-i="audio"></i><span>Import audio<small>MP3, WAV or Ogg · Detect tempo changes</small></span></button><button class="optionButton" id="pickMap"><i data-i="lanes"></i><span>Open a beatmap<small>.osz package or .osu chart with its audio file</small></span></button><p>Imported beatmaps are saved in your local library.</p>');
   for (const k of ['pickAudio', 'pickMap'])
     $(k).onclick = () => {
       dialog.close();
@@ -1143,6 +1172,7 @@ document.addEventListener('drop', e => {
 });
 $('exportBtn').onclick = () => {
   if (busy || !media) return;
+  if (library?.visible) { msg('Open the beatmap in the editor to export it.'); return }
   modal(
       'Export beatmap',
       field('Song title', 'expTitle', s.p.title) + '<div class="row">' +
@@ -1179,8 +1209,13 @@ $('exportBtn').onclick = () => {
     }
   };
 };
-$('editorTab').onclick = () => mode('edit');
-$('playTab').onclick = () => mode('practice');
+function openMode(target) {
+  if (busy) return;
+  if (library?.visible) { library.open(target); return }
+  mode(target);
+}
+$('editorTab').onclick = () => openMode('edit');
+$('playTab').onclick = () => openMode('practice');
 $('rewind').onclick = () => seek(0);
 $('play').onclick = () => s.running ? pause() : start(s.mode === 'practice' ? 'practice' : 'play');
 $('record').onclick = () => start('record');
@@ -1237,6 +1272,10 @@ function editingTarget(e) {
   return dialog.open || ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)
 }
 window.addEventListener('keydown', e => {
+  if (library?.visible) {
+    if (!dialog.open && !busy) library.keydown(e);
+    return;
+  }
   if (editingTarget(e) || e.altKey || busy) return;
   const l = keys.indexOf(e.code);
   if (e.ctrlKey || e.metaKey) {
@@ -1257,7 +1296,8 @@ window.addEventListener('keydown', e => {
   }
   if (s.mode === 'practice' && e.code === 'Escape') {
     e.preventDefault();
-    pause();
+    if (desktop && !s.running) showSongSelect();
+    else pause();
     return
   }
   if (s.mode === 'practice' && e.code === 'KeyR') {
@@ -1289,6 +1329,7 @@ window.addEventListener('keyup', e => {
   if (l >= 0 && s.pressed.has(l)) release(l, e.timeStamp)
 });
 function blur() {
+  stopSongPreview();
   pause();
   s.pressed.clear();
   s.ghost = null;
@@ -1304,8 +1345,86 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 window.addEventListener('pagehide', () => flush());
+async function saveCurrentSong() {
+  if (!media || initial) return;
+  flush();
+  await saveChain;
+  if ($('saveText').textContent === 'Export to save') throw Error('Export the current beatmap before switching songs.');
+}
+async function showSongSelect() {
+  if (busy || !library || library.visible) return;
+  pause();
+  busy=true;
+  try {
+    await saveCurrentSong();
+    library.show(await listSongs(),s.p.libraryKey);
+    document.title='Song select · Tap4K';
+  } catch(e) { msg(e.message) }
+  finally { busy=false; refresh() }
+}
+async function readSong(key) {
+  if(key===s.p.libraryKey && buffer) return {p:s.p,m:media,b:buffer,peaks:s.peaks,pos:s.pos};
+  const saved=await restore(key);
+  const entry=bundledSongs.get(key);
+  if(!saved && !entry) throw Error('This beatmap could not be opened.');
+  let m=saved?.media;
+  if(!m) {
+    const response=await fetch(entry.file);
+    if(!response.ok) throw Error('Song audio could not be opened.');
+    m={blob:await response.blob(),archive:null,chartPath:null};
+  }
+  const b=await audio().ctx.decodeAudioData(await m.blob.arrayBuffer());
+  const p=saved?.chart.p || structuredClone(entry.p);
+  p.libraryKey=key;
+  return {p,m,b,peaks:saved?.chart.peaks || waveformPeaks(b),pos:saved?.chart.pos || 0};
+}
+async function openLibrarySong(key,target) {
+  if(busy) return;
+  busy=true;
+  stopSongPreview();
+  try {
+    if (target==='practice') await audio().unlock();
+    const track=await readSong(key);
+    if(track.p!==s.p) {
+      await prepareAssets(track.m,track.p);
+      setProject(track.p,track.m,track.b,track.peaks,target==='edit'?track.pos:0,target);
+      schedule(true);
+    } else mode(target);
+    library.hide();
+    if(target==='practice') seek(0);
+    refresh();
+  } catch(e) {msg(e.message);return}
+  finally {busy=false;refresh()}
+  if(target==='practice') await start('practice');
+}
+function stopSongPreview() {
+  previewGeneration++;
+  if(previewSource) {previewSource.onended=null;previewSource.stop();previewSource.disconnect();previewSource=null}
+  $('songPreview').setAttribute('aria-pressed','false');
+}
+async function previewLibrarySong(key) {
+  const playing=$('songPreview').getAttribute('aria-pressed')==='true';
+  stopSongPreview();
+  if(!key || playing || busy) return;
+  const generation=previewGeneration;
+  $('songPreview').setAttribute('aria-pressed','true');
+  try {
+    await audio().unlock();
+    const {b}=await readSong(key);
+    if(previewGeneration!==generation || !library.visible) return;
+    const source=sound.ctx.createBufferSource();
+    previewSource=source;source.buffer=b;source.connect(sound.music);
+    source.onended=()=>{source.disconnect();previewSource=null;$('songPreview').setAttribute('aria-pressed','false')};
+    const offset=Math.min(b.duration*.25,18);
+    source.start(0,offset,Math.min(12,b.duration-offset));
+  } catch(e) {if(generation===previewGeneration){stopSongPreview();msg(e.message)}}
+}
 function updateDesktopScene(practice) {
-  window.webkit.messageHandlers.gameMode.postMessage(s.mode);
+  for (const [button, active] of [['dockSongs',library?.visible],['dockPlay',!library?.visible && practice],['dockEdit',!library?.visible && !practice]]) {
+    if (active) $(button).setAttribute('aria-current','page');
+    else $(button).removeAttribute('aria-current');
+  }
+  $('dockExport').hidden=!!library?.visible;
   const tempos=s.p.points.map(p=>Math.round(60000/p.beat));
   const low=Math.min(...tempos),high=Math.max(...tempos);
   $('desktopMeta').textContent=(low===high?low:low+'–'+high)+' BPM · '+fmt(s.duration);
@@ -1321,18 +1440,23 @@ function installDesktopScene() {
   document.querySelector('.trackinfo').append(meta);
   const actions=document.createElement('div');
   actions.className='desktop-actions';
-  actions.innerHTML='<button class="btn desktop-start" id="desktopStart"><span id="desktopStartText">Start</span><kbd>↵</kbd></button><button class="desktop-retry" id="desktopRetry" title="Retry from start (R)">Retry</button>';
+  actions.innerHTML='<button class="btn desktop-start" id="desktopStart"><i data-i="launch"></i><span id="desktopStartText">Start</span><kbd>↵</kbd></button><button class="desktop-retry" id="desktopRetry" title="Retry from start (R)"><i data-i="retry"></i>Retry</button>';
   document.querySelector('.track').append(actions);
   $('desktopStart').onclick=()=>start('practice');
   $('desktopRetry').onclick=()=>{seek(0);start('practice')};
   const controls=document.createElement('div');controls.className='desktop-controls';
-  controls.innerHTML='<button id="desktopPause" title="Pause (Esc)">Pause <kbd>Esc</kbd></button><button id="desktopKeys">Controls</button>';
+  controls.innerHTML='<button id="desktopPause" title="Pause (Esc)"><i data-i="pause"></i>Pause <kbd>Esc</kbd></button><button id="desktopKeys"><i data-i="keyboard"></i>Controls</button>';
   document.querySelector('.transport').prepend(controls);
   $('desktopPause').onclick=()=>pause();
   $('desktopKeys').onclick=()=>$('shortcuts').click();
 }
 if (desktop) {
   installDesktopScene();
+  library = new SongSelect(openLibrarySong, previewLibrarySong, stopSongPreview);
+  $('gameDock').hidden=false;
+  $('dockSongs').onclick=showSongSelect;
+  for(const [dock,id] of [['dockPlay','playTab'],['dockEdit','editorTab'],['dockSettings','settings'],['dockImport','importBtn'],['dockExport','exportBtn']])
+    $(dock).onclick=()=>$(id).click();
   window.phaseformSaveBeforeQuit = async () => {
     blur();
     flush();
@@ -1356,6 +1480,7 @@ async function boot() {
       try {
         const b = await audio().ctx.decodeAudioData(await cached.media.blob.arrayBuffer());
         await prepareAssets(cached.media, cached.chart.p);
+        mediaDirty = !cached.chart.p.libraryKey;
         setProject(cached.chart.p, cached.media, b, cached.chart.peaks, cached.chart.pos, desktop && cached.chart.mode === 'practice' ? 'practice' : 'edit');
         $('saveText').textContent = 'Saved locally';
         return
@@ -1366,14 +1491,7 @@ async function boot() {
     const res = await fetch('./assets/violet-horizon.mp3');
     if (!res.ok) throw Error('Demo audio unavailable. Import a song to begin.');
     const blob = await res.blob(), b = await audio().ctx.decodeAudioData(await blob.arrayBuffer()),
-          peaks = new Float32Array(400), samples = b.getChannelData(0);
-    for (let i = 0; i < peaks.length; i++) {
-      const a = Math.floor(i * samples.length / peaks.length),
-            z = Math.floor((i + 1) * samples.length / peaks.length);
-      let sum = 0;
-      for (let j = a; j < z; j += 4) sum += samples[j] * samples[j];
-      peaks[i] = Math.min(1, Math.sqrt(sum / ((z - a) / 4)) * 3.65)
-    }
+          peaks = waveformPeaks(b);
     setProject(s.p, {blob, archive: null, chartPath: null}, b, peaks, desktop ? 0 : 15000, desktop ? 'practice' : 'edit');
     mediaDirty = true;
   } catch (e) {
@@ -1382,6 +1500,7 @@ async function boot() {
     busy = false;
     initial = false;
     if (mediaDirty) schedule(true);
+    if (desktop && media) await showSongSelect();
     refresh()
   }
 }

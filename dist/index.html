@@ -19,6 +19,19 @@
     <button class="iconBtn" id="settings" title="Settings" aria-label="Settings"><i data-i="settings"></i></button>
   </div>
 </header>
+<section id="songSelect" aria-labelledby="libraryHeading" hidden>
+  <img id="selectBackdrop" aria-hidden="true" alt=""><div class="select-wash"></div>
+  <header class="select-heading"><h1 id="libraryHeading">Song select</h1><span id="songCount"></span></header>
+  <div class="select-columns">
+    <section id="songHero" aria-label="Selected beatmap">
+      <div class="art-frame"><img id="songArt" alt="Selected beatmap artwork"><span class="key-mode"><i data-i="columns"></i>4K</span></div>
+      <div class="song-credits"><span id="selectArtist"></span><h2 id="selectTitle"></h2><p><b id="selectVersion"></b><span id="selectMapper"></span></p></div>
+      <div class="map-stats"><span><i data-i="pulse"></i><b id="selectTempo"></b></span><span><i data-i="clock"></i><b id="selectLength"></b></span><span><i data-i="columns"></i><b id="selectNotes"></b></span></div>
+      <div class="launch-actions"><button id="songPlay"><i data-i="launch"></i>Play</button><button id="songEdit"><i data-i="mapEdit"></i>Edit</button><button id="songPreview" title="Preview audio" aria-label="Preview audio"><i data-i="headphones"></i></button></div>
+    </section>
+    <section class="song-browser" aria-label="Beatmaps"><label class="song-search"><i data-i="search"></i><input type="search" id="songSearch" aria-label="Search beatmaps" placeholder="Search beatmaps"></label><div id="songList" aria-label="Beatmap list"></div><p id="songEmpty" hidden>No matching beatmaps.</p><button id="songImport"><i data-i="importSong"></i>Import beatmap or audio</button></section>
+  </div>
+</section>
 <main>
   <section class="track" aria-label="Current beatmap">
     <img class="cover" id="cover" src="./assets/cover.svg" alt="Beatmap background">
@@ -84,6 +97,16 @@
   </div>
   <footer><div><span><kbd>Space</kbd> Play / pause</span><span><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Keys</span></div><button id="shortcuts"><i data-i="keyboard"></i> Controls</button></footer>
 </main>
+<nav id="gameDock" aria-label="Game controls" hidden>
+  <div class="dock-brand"><img src="./assets/mark.svg" alt="">Tap4K</div>
+  <button id="dockSongs"><i data-i="songStack"></i><span>Song select</span></button>
+  <button id="dockPlay"><i data-i="columns"></i><span>Playfield</span></button>
+  <button id="dockEdit"><i data-i="mapEdit"></i><span>Editor</span></button>
+  <span class="dock-space"></span>
+  <button id="dockImport" title="Import (⌘O)" aria-label="Import"><i data-i="importSong"></i></button>
+  <button id="dockExport" title="Export beatmap (⌘S)" aria-label="Export beatmap"><i data-i="exportSong"></i></button>
+  <button id="dockSettings" title="Settings (⌘,)" aria-label="Settings"><i data-i="mix"></i></button>
+</nav>
 <dialog id="dialog" aria-labelledby="dialogTitle"><div class="dialoghead"><h2 id="dialogTitle"></h2><button class="iconBtn" id="closeDialog" aria-label="Close dialog"><i data-i="close"></i></button></div><div id="dialogBody"></div></dialog>
 <div id="toast" role="status"></div><input hidden multiple id="fileInput" type="file" accept=".mp3,.wav,.ogg,.m4a,.osu,.osz,audio/*">
 <script src="./lib/jszip.min.js"></script><script type="module" src="./app.js"></script>
