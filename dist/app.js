@@ -2,9 +2,13 @@ import {clamp, id, section, snap, collision, recorded, fmt, grade, hitWindows, a
 import {loadMediaAssets, sampleNames, waveFile} from './samples.js';
 import {icons} from './icons.js';
 import {HitErrorMeter} from './meter.js';
+import {FrameClock} from './frame-clock.js';
+import {invalidateChart} from './chart-index.js';
 import {geometry, renderGrid, waveform, palettes} from './render.js';
-import {beatmapTime, savedOffset, tapMeasurement, offsetEstimate} from './offset.js';
-import {StudioAudio, analyzeBuffer} from './audio.js';
+import {savedOffset, tapMeasurement, offsetEstimate} from './offset.js';
+import {StudioAudio, analyzeBuffer, hitsoundKits} from './audio.js';
+import {createPauseScreen} from './pause.js';
+import {maniaStars} from './difficulty.js';
 import {SongSelect} from './library.js';
 import {bundledSongs, songSummary, waveformPeaks} from './songs.js';
 import {restore, persist, listSongs} from './storage.js';
@@ -13,13 +17,19 @@ const $ = id => document.getElementById(id), grid = $('grid'), wave = $('wave'),
       dialog = $('dialog');
 const meter = new HitErrorMeter($('errorMeter'));
 const desktop = location.protocol === 'phaseform:';
+const pauseScreen = createPauseScreen({
+  desktop,
+  resume: () => start('practice'),
+  retry: () => {seek(0); start('practice')},
+  leave: () => desktop ? showSongSelect() : mode('edit')
+});
 let library, previewSource, previewGeneration = 0;
 const defaults = {
   smart: true,
   div: 4,
   speed: 1,
   skin: 'Orchid',
-  kit: 'Soft',
+  kit: 'Porcelain',
   music: .68,
   hits: .48,
   threshold: 195,
@@ -59,7 +69,9 @@ let sound, buffer, media,
     initial = true, saveChain = Promise.resolve(), dirty = false, toastTimer, starting = false;
 let assets = {samples: new Map()}, lastChord = null;
 const keyStamps = new Map();
-let score, run, feedbackTimer, previewIndex = 0, previewNotes = [], lastMetro = '',
+const keyboardDown = new Set();
+let pausedHoldKeys = [];
+let score, run, feedbackTimer, previewIndex = 0, previewNotes = [], nextMetro = null,
                                lastBeatSection = null;
 const keys = ['KeyD', 'KeyF', 'KeyJ', 'KeyK'], labels = ['D', 'F', 'J', 'K'],
       esc = v => String(v).replace(
@@ -69,6 +81,7 @@ function audio() {
   if (!sound) sound = new StudioAudio();
   sound.music.gain.value = prefs.music;
   sound.hit.gain.value = prefs.hits;
+  sound.universalOffset = prefs.universalOffset;
   return sound
 }
 function pref() {
@@ -89,16 +102,17 @@ function now(stamp) {
   return s.running ? clamp(sound.now(stamp), 0, s.duration) : s.pos
 }
 function chartClock(stamp) {
-  return s.running ? beatmapTime(sound.now(stamp), prefs.universalOffset, sound.rate) : s.pos;
+  return s.running ? sound.now(stamp) : s.pos;
 }
 function gridMode() {
   return prefs.smart ? 'smart' : prefs.div
 }
 function timeUI(t, chart = t) {
   $('preciseTime').textContent = fmt(t, true);
+  $('songProgress').style.transform = 'scaleX(' + clamp(t / s.duration, 0, 1) + ')';
+  if (s.mode !== 'edit') return;
   $('wTime').textContent = fmt(t);
   wave.setAttribute('aria-valuenow', Math.round(t / 1000));
-  $('songProgress').style.transform = 'scaleX(' + clamp(t / s.duration, 0, 1) + ')';
   const p = section(chart, s.p.points);
   if (p !== lastBeatSection) {
     lastBeatSection = p;
@@ -121,14 +135,26 @@ function stats() {
         (holds === 1 ? 'long note' : 'long notes');
   }
 }
+let ratedChart = null, baseRating = 0;
+function currentRating() {
+  if (ratedChart !== s.p) {
+    baseRating = maniaStars(s.p.notes);
+    ratedChart = s.p;
+  }
+  return baseRating;
+}
 function refresh() {
+  frameClock.setPlaying(Boolean(s.running) && !library?.visible);
   const practice = s.mode === 'practice';
+  document.body.classList.toggle('mapping', !practice);
   document.body.classList.toggle('practice', practice);
   document.body.classList.toggle('playing', practice && !!s.running);
   $('trackTitle').textContent = s.p.title;
   if (desktop) updateDesktopScene(practice);
   $('artist').textContent = s.p.artist;
-  $('difficulty').textContent = '[' + s.p.version + ']';
+  if (!s.running && s.mode === 'practice' && !library?.visible) {
+    $('difficulty').textContent = currentRating().toFixed(2) + ' ★';
+  } else if (!practice) $('difficulty').textContent = '';
   $('wEnd').textContent = fmt(s.duration);
   $('pointNav').replaceChildren(...s.p.points.map((p, i) => {
     const b = document.createElement('button');
@@ -193,7 +219,8 @@ function commit(before) {
   if (history.length > 100) history.shift();
   future = [];
   s.p.notes.sort((a, b) => a.t - b.t || a.lane - b.lane);
-  delete s.p._velocity;
+  invalidateChart(s.p);
+  ratedChart = null;
   schedule();
   refresh()
 }
@@ -201,7 +228,8 @@ function revert(from, to) {
   if (!from.length || s.running) return;
   to.push(snapshot());
   Object.assign(s.p, from.pop());
-  delete s.p._velocity;
+  invalidateChart(s.p);
+  ratedChart = null;
   s.selected = null;
   schedule();
   refresh()
@@ -219,7 +247,7 @@ function flush(version = saveRev) {
   const p = structuredClone(s.p);
   delete p._velocity;
   const key = p.libraryKey;
-  const summary = songSummary(key, p, s.duration, media.artwork || bundledSongs.get(key)?.artwork);
+  const summary = songSummary(key, p, s.duration, media.artwork || bundledSongs.get(key)?.artwork, currentRating());
   const chart = {version: 1, p, pos: now(), mode: s.mode, peaks: s.peaks}, m = mediaDirty ? media : undefined;
   mediaDirty = false;
   saveChain = saveChain.catch(() => {})
@@ -251,17 +279,17 @@ async function prepareAssets(m, p) {
     } catch {}
   }
   $('cover').src = assets.cover || bundledSongs.get(p.libraryKey)?.artwork ||
-      (p.demo ? './assets/cover.svg' : './assets/mark.svg');
+      (p.demo ? './assets/cover.svg' : './assets/unmapped-cover.svg');
   $('cover').alt = assets.cover ? 'Beatmap artwork' : 'Track artwork';
 }
-function mappedSound(n) {
+function mappedSound(n, when) {
   const {names, volume} = sampleNames(n, s.p);
   names.forEach((name, i) => {
     const custom = assets.samples.get(name.replace(/\\/g, '/').toLowerCase());
     sound.sample(
         custom ||
             sound.kitBuffer(i === 0 ? prefs.kit : (name.includes('whistle') ? 'Glass' : 'Rim')),
-        volume * (i === 0 ? 1 : .65))
+        volume * (i === 0 ? 1 : .65), when)
   })
 }
 function setProject(p, m, b, peaks, pos, mode = 'edit') {
@@ -286,6 +314,7 @@ function setProject(p, m, b, peaks, pos, mode = 'edit') {
 function resetScore() {
   score = {count: 0, sum: 0, combo: 0, maxCombo: 0, score: 0, bonus: 100, totalRaw: 0, counts: {}};
   run = null;
+  pausedHoldKeys = [];
   meter.reset(hitWindows(s.p.od), s.p.notes.some(n => n.end != null));
   s.playFrom = null;
   $('combo').textContent = '';
@@ -389,7 +418,8 @@ function playRelease(l, t) {
 }
 let suspendedPractice = false, leadStart = null, displayCount = null;
 async function start(kind) {
-  if (starting || busy || !buffer) return;
+  if (starting || busy || !buffer || library?.visible || pauseScreen.open) return;
+  if ((kind === 'practice') !== (s.mode === 'practice')) return;
   if (s.running === kind) {
     pause();
     return
@@ -409,17 +439,31 @@ async function start(kind) {
     previewNotes = [...s.p.notes].sort((a, b) => a.t - b.t);
     previewIndex = previewNotes.findIndex(n => n.t >= s.pos);
     if (previewIndex < 0) previewIndex = previewNotes.length;
-    lastMetro = '';
+    nextMetro = null;
     const rate = kind === 'practice' ? prefs.rate : 1,
           lead = kind !== 'play' && prefs.countIn ? section(s.pos, s.p.points) : null;
     leadStart = lead ? {pos: s.pos, beat: lead.beat} : null;
     displayCount = null;
-    const delay = lead ? lead.beat * lead.meter / 1000 / rate : (freshRun ? 1.1 : 0);
+    const delay = lead ? lead.beat * lead.meter / 1000 / rate + Math.max(0, -prefs.universalOffset / 1000) :
+                         (freshRun ? 1.1 : 0);
     sound.start(buffer, s.pos, rate, delay);
+    if (lead) {
+      for (let i = lead.meter; i > 0; i--)
+        sound.sound('Rim', i === 1, sound.timeForNote(s.pos - i * lead.beat));
+    }
     keyStamps.clear();
     lastChord = null;
     s.running = kind;
     s.pressed.clear();
+    for (const key of pausedHoldKeys) {
+      const hold = run?.holds.get(prefs.mirror ? 3-key : key);
+      if (kind === 'practice' && hold && keyboardDown.has(key)) {
+        hold.down = true;
+        s.pressed.set(key, s.pos);
+      }
+    }
+    pausedHoldKeys = [];
+    syncKeys();
     refresh()
   } catch (e) {
     msg(e.message)
@@ -432,6 +476,8 @@ function pause(save = true) {
   const t = leadStart ? leadStart.pos : now(), was = s.running;
   leadStart = null;
   if (was === 'practice') {
+    pausedHoldKeys = [...s.pressed.keys()].filter(key =>
+      keyboardDown.has(key) && run.holds.get(prefs.mirror ? 3-key : key)?.down);
     for (const hold of run.holds.values()) hold.down = false
   } else
     for (const l of [...s.pressed.keys()]) release(l, clamp(chartClock(), 0, s.duration), true);
@@ -444,6 +490,13 @@ function pause(save = true) {
   if (save) schedule();
   refresh()
 }
+function openPauseMenu() {
+  if (s.running !== 'practice' || pauseScreen.open || dialog.open) return;
+  pause();
+  const accuracy = score.count ? (100 * score.sum / score.count / 300).toFixed(2) : '100.00';
+  pauseScreen.show(s.p.title, fmt(s.pos) + ' / ' + fmt(s.duration) + '  ·  ' + accuracy + '%',
+                   clamp(s.pos / s.duration, 0, 1));
+}
 function seek(t) {
   pause(false);
   s.pos = clamp(t, 0, s.duration);
@@ -455,7 +508,7 @@ function seek(t) {
   if (!initial) schedule()
 }
 function press(l, stamp) {
-  if (library?.visible || busy || dialog.open || s.pressed.has(l) || leadStart) return;
+  if (library?.visible || busy || dialog.open || pauseScreen.open || s.pressed.has(l) || leadStart) return;
   let t = chartClock(stamp);
   if (s.running === 'record') {
     t = clamp(t, 0, s.duration);
@@ -469,10 +522,9 @@ function press(l, stamp) {
   syncKeys();
   const n = s.running === 'practice' ? playPress(prefs.mirror ? 3 - l : l, t) : null;
   if (sound?.ctx.state === 'running') {
-    if (n)
-      mappedSound(n);
-    else
-      sound.sound(prefs.kit)
+    const when = sound.tapTime(stamp);
+    if (n) mappedSound(n, when);
+    else sound.sound(prefs.kit, false, when)
   }
   dirty = true;
 }
@@ -524,8 +576,13 @@ function showResults() {
           ' max combo</span></div><div class="resultsGrid">' + rows +
           '</div><div class="row"><button class="btn bright" id="retry"><i data-i="retry"></i>Retry</button>' +
           (desktop ? '<button class="btn" id="resultSongs"><i data-i="songStack"></i>Song select</button>' : '') + '</div>');
-  if ($('resultSongs')) $('resultSongs').onclick = () => {dialog.close();showSongSelect()};
+  let retrying = false;
+  if (desktop) dialog.addEventListener('close', () => {
+    if (!retrying) showSongSelect();
+  }, {once: true});
+  if ($('resultSongs')) $('resultSongs').onclick = () => dialog.close();
   $('retry').onclick = () => {
+    retrying = true;
     dialog.close();
     seek(0);
     start('practice')
@@ -544,45 +601,64 @@ function removeSelected() {
   s.selected = null;
   commit(b)
 }
-function loop() {
-  if (library?.visible) { requestAnimationFrame(loop); return }
-  let t = now();
+function metronomeBeat(from) {
+  const points = s.p.points;
+  let lo = 0, hi = points.length;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (points[mid].t <= from) lo = mid;
+    else hi = mid;
+  }
+  const point = points[lo], beat = Math.max(0, Math.ceil((from - point.t) / point.beat));
+  const time = point.t + beat * point.beat;
+  const next = points[lo + 1];
+  return next && next.t <= time ? {time: next.t, accent: true} :
+                                  {time, accent: beat % point.meter === 0};
+}
+function scheduleBacking() {
+  const current = sound.ctx.currentTime, horizon = current + .09;
+  if (s.running !== 'practice' && prefs.autoSound) {
+    while (previewIndex < previewNotes.length) {
+      const n = previewNotes[previewIndex], when = sound.timeForNote(n.t);
+      if (when > horizon) break;
+      previewIndex++;
+      if (when >= current - .035) mappedSound(n, when);
+    }
+  }
+  if (s.mode !== 'edit' || !s.metro) { nextMetro = null; return }
+  const earliest = Math.max(sound.offset,
+      sound.offset + (current - .035 - sound.anchor - sound.universalOffset / 1000) * 1000 * sound.rate);
+  if (!nextMetro || nextMetro.time < earliest) nextMetro = metronomeBeat(earliest);
+  while (nextMetro.time < s.duration && sound.timeForNote(nextMetro.time) <= horizon) {
+    sound.sound('Rim', nextMetro.accent, sound.timeForNote(nextMetro.time));
+    nextMetro = metronomeBeat(nextMetro.time + .001);
+  }
+}
+let lastTransportUpdate = -Infinity;
+function loop(frameTime) {
+  if (library?.visible) return;
+  const chart = chartClock();
+  let t = clamp(chart, 0, s.duration);
+  if (s.running) scheduleBacking();
   if (s.running && leadStart) {
-    const remaining = leadStart.pos - sound.now();
+    const remaining = leadStart.pos - chart;
     if (remaining > 0) {
       const count = Math.ceil(remaining / leadStart.beat);
       if (count !== displayCount) {
         displayCount = count;
         $('feedback').textContent = count;
-        sound.sound('Rim', count === 1)
       }
       t = leadStart.pos;
-      renderGrid(grid, s, s.running === 'practice' ? chartClock() : t);
+      renderGrid(grid, s, s.running === 'practice' ? chart : t);
       timeUI(t);
-      requestAnimationFrame(loop);
       return
     }
     leadStart = null;
     $('feedback').textContent = '';
   }
   if (s.running) {
-    const chart = chartClock();
     if (s.running === 'practice') progressPlay(chart);
-    if (s.running !== 'practice' && prefs.autoSound) {
-      while (previewIndex < previewNotes.length && previewNotes[previewIndex].t <= chart) {
-        const n = previewNotes[previewIndex++];
-        if (chart - n.t < 65) mappedSound(n)
-      }
-    }
-    if (s.metro) {
-      const p = section(chart, s.p.points), b = Math.floor((chart - p.t) / p.beat),
-            tag = p.t + '/' + b;
-      if (tag !== lastMetro && chart >= p.t) {
-        lastMetro = tag;
-        sound.sound('Rim', b % p.meter === 0)
-      }
-    }
-    if (t >= s.duration - 1 && chart >= s.duration - 1) {
+    if (t >= s.duration - 1 && sound.musicPosition(chart) >= s.duration - 1) {
       const finishedPractice = s.running === 'practice';
       if (finishedPractice) progressPlay(Infinity);
       pause();
@@ -590,12 +666,16 @@ function loop() {
     }
   }
   if (dirty || s.running) {
-    timeUI(t, chartClock());
-    renderGrid(grid, s, chartClock());
-    if (s.mode === 'edit') waveform(wave, s.peaks, t, s.duration, s.p.points);
+    // Keep falling notes at display cadence. Text, timeline and the small progress bar
+    // can update less often without invalidating WebKit layout on every game frame.
+    if (dirty || frameTime - lastTransportUpdate >= 50) {
+      timeUI(t, chart);
+      if (s.mode === 'edit') waveform(wave, s.peaks, t, s.duration, s.p.points);
+      lastTransportUpdate = frameTime;
+    }
+    renderGrid(grid, s, chart);
     dirty = false
   }
-  requestAnimationFrame(loop)
 }
 function localXY(e, c) {
   const r = c.getBoundingClientRect();
@@ -698,7 +778,7 @@ grid.onpointercancel = () => {
   dirty = true
 };
 grid.onwheel = e => {
-  if (s.running || dialog.open) return;
+  if (s.mode !== 'edit' || s.running || dialog.open) return;
   e.preventDefault();
   seek(s.pos - Math.sign(e.deltaY) * section(s.pos, s.p.points).beat * (e.shiftKey ? 4 : .5))
 };
@@ -749,7 +829,7 @@ function field(label, key, val, type = 'text', attrs = '') {
 let stopCalibration = null;
 function showSettings(tab = 'audio') {
   stopCalibration?.();
-  const tabs = [['audio', 'Audio'], ['gameplay', 'Gameplay'], ['editor', 'Editor']];
+  const tabs = [['audio', 'Audio'], s.mode === 'edit' ? ['editor', 'Editor'] : ['gameplay', 'Gameplay']];
   const nav = '<div class="settingsTabs" aria-label="Settings sections">' +
       tabs.map(
               ([id, name]) => '<button class="tab ' + (id === tab ? 'active' : '') +
@@ -766,14 +846,14 @@ function showSettings(tab = 'audio') {
     body = '<div class="offsetRow">' +
         field('Universal offset (ms)', 'universalOffset', prefs.universalOffset, 'number',
               'min="-500" max="500" step="1"') +
-        '<button id="calibrate" class="btn">Calibrate</button></div><p>Positive values bring notes earlier. Negative values bring them later.</p><hr>' +
+        '<button id="calibrate" class="btn">Calibrate</button></div><p>Positive values delay music and hitsounds relative to the lanes. Negative values advance scheduled audio and keep live taps immediate.</p><hr>' +
         ['music', 'hits']
             .map(
                 (k, i) => '<label class="field">' + ['Music volume', 'Hitsound volume'][i] +
                     '<input class="range" id="' + k +
                     '" type="range" min="0" max="1" step=".01" value="' + prefs[k] + '"></label>')
             .join('') +
-        '<div class="row">' + select('kit', 'Hitsound', ['Soft', 'Rim', 'Glass']) +
+        '<div class="row">' + select('kit', 'Hitsound', hitsoundKits) +
         '<button class="btn" id="previewSound">Preview</button></div>';
   } else if (tab === 'gameplay') {
     body = '<div class="row">' + select('skin', 'Note skin', Object.keys(palettes)) +
@@ -857,8 +937,9 @@ async function calibrate() {
     if (dialog.open) showSettings('audio')
   };
   function tap(stamp) {
-    if (closed || first == null || recommendation !== null) return;
+    if (closed || first == null || errors.length >= 8) return;
     const m = tapMeasurement((sound.outputTime(stamp) - first) * 1000, period, lastBeat);
+    sound.sound(prefs.kit, false, sound.tapTime(stamp));
     if (!m) return;
     lastBeat = m.beat;
     errors.push(m.error);
@@ -933,7 +1014,7 @@ async function calibrate() {
     msg('Could not start the calibration metronome.')
   }
 }
-$('settings').onclick = () => showSettings();
+$('settings').onclick = () => { if (!pauseScreen.open && s.running !== 'practice') showSettings() };
 $('shortcuts').onclick = () => modal(
     'Controls',
     s.mode === 'practice' ?
@@ -1115,7 +1196,12 @@ function chooseChart(names) {
   })
 }
 async function doImport(files) {
-  if (!files.length || busy) return;
+  if (!files.length || busy || pauseScreen.open || s.running === 'practice') return;
+  if (desktop && s.mode === 'practice' && !Array.from(files).some(f=>/\.os[uz]$/i.test(f.name))) {
+    msg('Choose Edit at Song Select to map an audio file.');
+    return;
+  }
+  let returnToSelect = false;
   stopSongPreview();
   pause();
   busy = true;
@@ -1130,7 +1216,8 @@ async function doImport(files) {
     if (detect && result.points.length) p.points = result.points;
     await prepareAssets(m, p);
     library?.hide();
-    setProject(p, m, b, result.waveform, 0, desktop && !detect ? 'practice' : 'edit');
+    setProject(p, m, b, result.waveform, 0, desktop ? s.mode : 'edit');
+    returnToSelect = desktop && s.mode === 'practice';
     schedule(true);
     msg(detect ? (result.points.length ?
                       'Detected ' + result.points.length + ' timing point' +
@@ -1143,14 +1230,16 @@ async function doImport(files) {
   } finally {
     busy = false;
     $('fileInput').value = '';
+    if (returnToSelect) await showSongSelect();
     refresh()
   }
 }
 $('importBtn').onclick = () => {
-  if (busy) return;
+  if (busy || pauseScreen.open || s.running === 'practice') return;
   modal(
       'Import',
       '<button class="optionButton" id="pickAudio"><i data-i="audio"></i><span>Import audio<small>MP3, WAV or Ogg · Detect tempo changes</small></span></button><button class="optionButton" id="pickMap"><i data-i="lanes"></i><span>Open a beatmap<small>.osz package or .osu chart with its audio file</small></span></button><p>Imported beatmaps are saved in your local library.</p>');
+  $('pickAudio').hidden = desktop && s.mode === 'practice';
   for (const k of ['pickAudio', 'pickMap'])
     $(k).onclick = () => {
       dialog.close();
@@ -1166,12 +1255,13 @@ document.addEventListener('dragover', e => {
 document.addEventListener('drop', e => {
   if (e.dataTransfer.files.length) {
     e.preventDefault();
+    if (pauseScreen.open || s.running === 'practice') return;
     if (dialog.open) dialog.close();
     doImport(e.dataTransfer.files)
   }
 });
 $('exportBtn').onclick = () => {
-  if (busy || !media) return;
+  if (busy || !media || pauseScreen.open || (desktop && s.mode !== 'edit')) return;
   if (library?.visible) { msg('Open the beatmap in the editor to export it.'); return }
   modal(
       'Export beatmap',
@@ -1210,14 +1300,19 @@ $('exportBtn').onclick = () => {
   };
 };
 function openMode(target) {
-  if (busy) return;
-  if (library?.visible) { library.open(target); return }
+  if (busy || dialog.open || pauseScreen.open) return;
+  if (desktop && !library?.visible) return;
   mode(target);
+  if (desktop) schedule();
 }
 $('editorTab').onclick = () => openMode('edit');
 $('playTab').onclick = () => openMode('practice');
 $('rewind').onclick = () => seek(0);
-$('play').onclick = () => s.running ? pause() : start(s.mode === 'practice' ? 'practice' : 'play');
+$('play').onclick = () => {
+  if (s.running === 'practice') openPauseMenu();
+  else if (s.running) pause();
+  else start(s.mode === 'practice' ? 'practice' : 'play');
+};
 $('record').onclick = () => start('record');
 $('metro').onclick = () => {
   s.metro = !s.metro;
@@ -1276,10 +1371,11 @@ window.addEventListener('keydown', e => {
     if (!dialog.open && !busy) library.keydown(e);
     return;
   }
-  if (editingTarget(e) || e.altKey || busy) return;
   const l = keys.indexOf(e.code);
+  if (l >= 0 && !e.metaKey && !e.ctrlKey && !e.altKey) keyboardDown.add(l);
+  if (pauseScreen.open || editingTarget(e) || e.altKey || busy) return;
   if (e.ctrlKey || e.metaKey) {
-    if (e.code === 'KeyZ') {
+    if (s.mode === 'edit' && e.code === 'KeyZ') {
       e.preventDefault();
       e.shiftKey ? revert(future, history) : revert(history, future)
     }
@@ -1296,8 +1392,8 @@ window.addEventListener('keydown', e => {
   }
   if (s.mode === 'practice' && e.code === 'Escape') {
     e.preventDefault();
-    if (desktop && !s.running) showSongSelect();
-    else pause();
+    if (s.running === 'practice') openPauseMenu();
+    else if (desktop) showSongSelect();
     return
   }
   if (s.mode === 'practice' && e.code === 'KeyR') {
@@ -1315,7 +1411,7 @@ window.addEventListener('keydown', e => {
   } else if (['Delete', 'Backspace'].includes(e.key)) {
     e.preventDefault();
     removeSelected()
-  } else if (['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'].includes(e.key)) {
+  } else if (s.mode === 'edit' && ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'].includes(e.key)) {
     e.preventDefault();
     seek(
         s.pos +
@@ -1326,11 +1422,14 @@ window.addEventListener('keydown', e => {
 });
 window.addEventListener('keyup', e => {
   const l = keys.indexOf(e.code);
+  keyboardDown.delete(l);
   if (l >= 0 && s.pressed.has(l)) release(l, e.timeStamp)
 });
 function blur() {
+  keyboardDown.clear();
   stopSongPreview();
-  pause();
+  if (s.running === 'practice') openPauseMenu();
+  else pause();
   s.pressed.clear();
   s.ghost = null;
   drag = null;
@@ -1352,7 +1451,7 @@ async function saveCurrentSong() {
   if ($('saveText').textContent === 'Export to save') throw Error('Export the current beatmap before switching songs.');
 }
 async function showSongSelect() {
-  if (busy || !library || library.visible) return;
+  if (busy || !library || library.visible || pauseScreen.open || s.running === 'practice') return;
   pause();
   busy=true;
   try {
@@ -1379,7 +1478,7 @@ async function readSong(key) {
   return {p,m,b,peaks:saved?.chart.peaks || waveformPeaks(b),pos:saved?.chart.pos || 0};
 }
 async function openLibrarySong(key,target) {
-  if(busy) return;
+  if (busy || !library?.visible || target !== s.mode) return;
   busy=true;
   stopSongPreview();
   try {
@@ -1395,7 +1494,10 @@ async function openLibrarySong(key,target) {
     refresh();
   } catch(e) {msg(e.message);return}
   finally {busy=false;refresh()}
-  if(target==='practice') await start('practice');
+  if (target==='practice') {
+    await start('practice');
+    if (!s.running && !pauseScreen.open) await showSongSelect();
+  }
 }
 function stopSongPreview() {
   previewGeneration++;
@@ -1420,35 +1522,22 @@ async function previewLibrarySong(key) {
   } catch(e) {if(generation===previewGeneration){stopSongPreview();msg(e.message)}}
 }
 function updateDesktopScene(practice) {
-  for (const [button, active] of [['dockSongs',library?.visible],['dockPlay',!library?.visible && practice],['dockEdit',!library?.visible && !practice]]) {
-    if (active) $(button).setAttribute('aria-current','page');
-    else $(button).removeAttribute('aria-current');
-  }
-  $('dockExport').hidden=!!library?.visible;
-  const tempos=s.p.points.map(p=>Math.round(60000/p.beat));
-  const low=Math.min(...tempos),high=Math.max(...tempos);
-  $('desktopMeta').textContent=(low===high?low:low+'–'+high)+' BPM · '+fmt(s.duration);
-  const resuming=practice&&suspendedPractice&&s.pos<s.duration-1;
-  $('desktopStartText').textContent=resuming?'Resume':s.pos>=s.duration-1?'Replay':'Start';
-  $('desktopStart').disabled=busy;
-  $('desktopRetry').hidden=!resuming;
+  const selecting = !!library?.visible;
+  $('dockSongs').hidden = selecting;
+  $('dockPlay').hidden = !selecting;
+  $('dockEdit').hidden = !selecting;
+  $('dockPlay').setAttribute('aria-pressed', practice);
+  $('dockEdit').setAttribute('aria-pressed', !practice);
+  $('dockExport').hidden = selecting || practice;
+  $('dockImport').hidden = selecting;
+  $('gameDock').hidden = practice && !selecting;
   $('desktopPause').hidden=!s.running;
 }
 function installDesktopScene() {
-  const meta=document.createElement('div');
-  meta.className='desktop-meta';meta.id='desktopMeta';
-  document.querySelector('.trackinfo').append(meta);
-  const actions=document.createElement('div');
-  actions.className='desktop-actions';
-  actions.innerHTML='<button class="btn desktop-start" id="desktopStart"><i data-i="launch"></i><span id="desktopStartText">Start</span><kbd>↵</kbd></button><button class="desktop-retry" id="desktopRetry" title="Retry from start (R)"><i data-i="retry"></i>Retry</button>';
-  document.querySelector('.track').append(actions);
-  $('desktopStart').onclick=()=>start('practice');
-  $('desktopRetry').onclick=()=>{seek(0);start('practice')};
   const controls=document.createElement('div');controls.className='desktop-controls';
-  controls.innerHTML='<button id="desktopPause" title="Pause (Esc)"><i data-i="pause"></i>Pause <kbd>Esc</kbd></button><button id="desktopKeys"><i data-i="keyboard"></i>Controls</button>';
+  controls.innerHTML='<button id="desktopPause" title="Pause (Esc)"><i data-i="pause"></i>Pause <kbd>Esc</kbd></button>';
   document.querySelector('.transport').prepend(controls);
-  $('desktopPause').onclick=()=>pause();
-  $('desktopKeys').onclick=()=>$('shortcuts').click();
+  $('desktopPause').onclick=openPauseMenu;
 }
 if (desktop) {
   installDesktopScene();
@@ -1464,11 +1553,12 @@ if (desktop) {
     if ($('saveText').textContent === 'Export to save') throw Error('Export the beatmap to keep a copy.');
   };
 }
+const frameClock = new FrameClock(loop);
 new ResizeObserver(() => dirty = true).observe(grid);
 new ResizeObserver(() => dirty = true).observe(wave);
 icons();
 refresh();
-requestAnimationFrame(loop);
+frameClock.requestFallback();
 async function boot() {
   try {
     let cached;

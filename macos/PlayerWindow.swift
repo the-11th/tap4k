@@ -1,11 +1,25 @@
 import AppKit
 import WebKit
 import UniformTypeIdentifiers
+import QuartzCore
+
+// WKUserContentController retains handlers; keep the window ownership one-way.
+@MainActor private final class DisplayClockHandler: NSObject, WKScriptMessageHandler {
+    weak var owner: PlayerWindow?
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, message.frameInfo.request.url == LocalResources.home,
+              let active = message.body as? Bool else { return }
+        owner?.requestDisplayClock(active)
+    }
+}
 
 @MainActor
-class PlayerWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+class PlayerWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, NSWindowDelegate {
     let window: NSWindow
     let web: WKWebView
+    private var displayLink: CADisplayLink?
+    private var wantsDisplayClock = false
+    private var frameInFlight = false
     private var saves: [ObjectIdentifier: (staged: URL, destination: URL)] = [:]
 
     init(resources: URL, store: WKWebsiteDataStore? = nil) {
@@ -18,6 +32,10 @@ class PlayerWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDele
                           styleMask: [.titled, .closable, .resizable, .miniaturizable],
                           backing: .buffered, defer: false)
         super.init()
+        let clockHandler = DisplayClockHandler()
+        clockHandler.owner = self
+        web.configuration.userContentController.add(clockHandler, name: "displayClock")
+        window.delegate = self
         web.navigationDelegate = self
         web.uiDelegate = self
         window.title = "Tap4K"
@@ -35,6 +53,44 @@ class PlayerWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDele
         window.makeFirstResponder(web)
         web.load(URLRequest(url: LocalResources.home))
     }
+
+    fileprivate func requestDisplayClock(_ active: Bool) {
+        wantsDisplayClock = active
+        updateDisplayClock()
+    }
+
+    private func updateDisplayClock() {
+        guard wantsDisplayClock, window.occlusionState.contains(.visible), !window.isMiniaturized,
+              let screen = window.screen else {
+            displayLink?.invalidate()
+            displayLink = nil
+            return
+        }
+        if displayLink == nil {
+            let link = web.displayLink(target: self, selector: #selector(displayFrame(_:)))
+            displayLink = link
+            link.add(to: .main, forMode: .common)
+        }
+        let maxRate = Float(max(1, screen.maximumFramesPerSecond))
+        displayLink?.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, maxRate),
+                                                               maximum: maxRate, preferred: maxRate)
+    }
+
+    @objc private func displayFrame(_ sender: CADisplayLink) {
+        guard !frameInFlight, displayLink != nil else { return }
+        frameInFlight = true
+        web.evaluateJavaScript("window.tap4kDisplayFrame?.(); true") { [weak self] _, _ in
+            self?.frameInFlight = false
+        }
+    }
+
+    func windowDidChangeOcclusionState(_ notification: Notification) { updateDisplayClock() }
+    func windowDidChangeScreen(_ notification: Notification) { updateDisplayClock() }
+    func windowWillClose(_ notification: Notification) { requestDisplayClock(false) }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        requestDisplayClock(false)
+    }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { requestDisplayClock(false) }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {

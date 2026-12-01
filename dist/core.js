@@ -9,13 +9,18 @@ export function id() {
   const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
   return [hex.slice(0,8), hex.slice(8,12), hex.slice(12,16), hex.slice(16,20), hex.slice(20)].join('-');
 }
-export function section(t, points) {
-  let p = points[0];
-  for (const q of points) {
-    if (q.t > t) break;
-    p = q
+// First index past a sorted prefix (the array length if every item matches).
+export function partitionPoint(items, inPrefix) {
+  let low = 0, high = items.length;
+  while (low < high) {
+    const mid = low + Math.floor((high - low) / 2);
+    if (inPrefix(items[mid])) low = mid + 1;
+    else high = mid;
   }
-  return p
+  return low;
+}
+export function section(t, points) {
+  return points[Math.max(0, partitionPoint(points, p => p.t <= t) - 1)];
 }
 export function snap(t, points, mode, max = Infinity) {
   if (t < 0) return 0;

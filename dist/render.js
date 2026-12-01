@@ -1,4 +1,7 @@
-import {clamp, fmt, section} from './core.js';
+import {clamp, partitionPoint} from './core.js';
+import {chartIndex, scrollDistance, timeAtDistance, visitVisibleNotes} from './chart-index.js';
+
+const receptorLayout = new WeakMap();
 export const palettes = {
   Orchid: ['#ed88b4', '#ad93f0', '#ad93f0', '#ed88b4'],
   Glacier: ['#72d6de', '#93aaf6', '#93aaf6', '#72d6de'],
@@ -52,37 +55,14 @@ export function waveform(c, peaks, t, duration, points = []) {
   g.lineTo(head, 6);
   g.fill();
 }
-function velocityMap(p) {
-  if (p._velocity) return p._velocity;
-  const changes = [
-    ...p.points.map(q => [q.t, 1, 0]),
-    ...(p.inherited ?? []).map(a => [+a[0], clamp(-100 / +a[1], .1, 10), 1])
-  ].sort((a, b) => a[0] - b[0] || a[2] - b[2]);
-  let last = 0, sum = 0, speed = 1;
-  const list = [];
-  for (const [t, v] of changes) {
-    sum += (t - last) * speed;
-    list.push({t, sum, v});
-    last = t;
-    speed = v
-  }
-  return p._velocity = list;
-}
 export function geometry(c, s, t) {
   const w = c.clientWidth, h = c.clientHeight,
         width = Math.round((s.desktop && s.mode === 'practice' ? Math.min(420, h*.55, w*.38) : Math.min(430,w*(w<470?.72:.56))) / 4)*4,
         left = Math.floor((w - width) / 2), hit = h - 47,
-        scale = (h - 55) / (s.mode === 'practice' ? 1350 : 3300) * s.prefs.speed,
-        vel = s.mode === 'practice' && s.prefs.sv ? velocityMap(s.p) : null;
-  function distance(ms) {
-    if (!vel) return ms;
-    let last = null;
-    for (const v of vel) {
-      if (v.t > ms) break;
-      last = v
-    }
-    return last ? last.sum + (ms - last.t) * last.v : ms
-  }
+        rate = s.mode === 'practice' ? (s.prefs.rate || 1) : 1,
+        scale = Math.max(1, h - 55) / (s.mode === 'practice' ? 1350 : 3300) * s.prefs.speed / rate,
+        segments = s.mode === 'practice' && s.prefs.sv ? chartIndex(s.p).segments : null,
+        origin = scrollDistance(segments, t);
   return {
     w,
     h,
@@ -90,8 +70,8 @@ export function geometry(c, s, t) {
     left,
     hit,
     col: width / 4,
-    y: ms => hit - (distance(ms) - distance(t)) * scale,
-    time: y => t + (hit - y) / scale,
+    y: ms => hit - (scrollDistance(segments, ms) - origin) * scale,
+    time: y => timeAtDistance(segments, origin + (hit - y) / scale),
     scale
   };
 }
@@ -111,19 +91,21 @@ export function renderGrid(c, s, t) {
       g.fillRect(left + l * col, hit - 110, col, 110)
     }
   }
-  const start = Math.max(0, t - 1200),
-        end = Math.min(
-            s.duration, t + (h / geo.scale) * (s.mode === 'practice' && s.prefs.sv ? 10 : 1) + 900),
-        points = s.p.points;
+  const index = chartIndex(s.p);
+  const bottomTime = geo.time(hit + 24), topTime = geo.time(-16);
+  const start = Math.max(0, bottomTime), end = Math.min(s.duration, topTime), points = s.p.points;
   g.font = '10px ui-monospace, monospace';
   g.textAlign = 'right';
-  let measure = 1;
-  for (let idx = 0; idx < points.length; idx++) {
+  const firstSection = Math.max(0, partitionPoint(points, p => p.t <= start) - 1);
+  for (let idx = firstSection; idx < points.length; idx++) {
+    if (idx > firstSection && points[idx].t > end) break;
+    const measure = index.measures[idx];
     const p = points[idx], next = points[idx + 1]?.t ?? Infinity, stop = Math.min(end, next - .01),
           displayDiv = s.mode === 'practice' ? 1 : s.prefs.div;
     const first = Math.ceil((Math.max(start, idx ? p.t : 0) - p.t) / p.beat * displayDiv - 1e-6),
           last = Math.floor((stop - p.t) / p.beat * displayDiv + 1e-6);
-    for (let j = first; j <= last; j++) {
+    const step = s.mode === 'practice' ? Math.max(1, p.meter) : 1;
+    for (let j = Math.ceil(first / step) * step; j <= last; j += step) {
       const ms = p.t + j * p.beat / displayDiv, yy = Math.round(y(ms)) + .5;
       if (yy < 0 || yy > hit + 13) continue;
       const beat = j % displayDiv === 0, bar = j % (displayDiv * p.meter) === 0;
@@ -150,7 +132,6 @@ export function renderGrid(c, s, t) {
             left - 12, yy + 3)
       }
     }
-    if (Number.isFinite(next)) measure += Math.ceil((next - p.t) / p.beat / p.meter);
   }
   for (let l = 0; l <= 4; l++) {
     g.fillStyle = l === 0 || l === 4 ? '#594458' : '#403345';
@@ -178,9 +159,7 @@ export function renderGrid(c, s, t) {
     g.fillStyle = color + '25';
     g.fillRect(x, head - 6, nw, 10);
     g.fillStyle = color;
-    g.beginPath();
-    g.rect(x, head - 6, nw, 10);
-    g.fill();
+    g.fillRect(x, head - 6, nw, 10);
     g.fillStyle = '#ffffff63';
     g.fillRect(x + 2, head - 5, nw - 4, 2);
     if (n.id === s.selected) {
@@ -190,8 +169,9 @@ export function renderGrid(c, s, t) {
     }
     g.globalAlpha = 1;
   }
-  for (const n of s.p.notes)
+  visitVisibleNotes(index, bottomTime, topTime, n => {
     if (n.id !== s.ghost?.id) note(n);
+  });
   if (s.ghost) note(s.ghost, true);
   if (s.running === 'record')
     for (const [lane, ms] of s.pressed) note({lane, t: ms, end: t}, true);
@@ -204,7 +184,11 @@ export function renderGrid(c, s, t) {
     g.fillStyle = colors[l];
     g.fillRect(x + 1, hit + 2, col - 1, 3)
   }
-  c.parentNode.style.setProperty('--lane-left', left + 'px');
-  c.parentNode.style.setProperty('--lane-width', width + 'px');
+  const previous = receptorLayout.get(c);
+  if (!previous || previous.left !== left || previous.width !== width) {
+    c.parentNode.style.setProperty('--lane-left', left + 'px');
+    c.parentNode.style.setProperty('--lane-width', width + 'px');
+    receptorLayout.set(c, {left, width});
+  }
   return geo;
 }

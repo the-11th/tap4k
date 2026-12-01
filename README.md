@@ -1,19 +1,21 @@
 # Tap4K
 
-Tap4K is a standalone 4K rhythm game and beatmap editor. On Mac it opens to **Song select** with three playable tracks: Violet Horizon, Tidal Glass, and Afterburn. Search by song, artist, mapper, or difficulty. Use ↑ and ↓ to select a beatmap and Enter to play it. The headphones button previews the selection. **Edit** opens its chart at the saved cursor. Imported songs and edits are stored locally.
+Tap4K is a standalone 4K rhythm game and beatmap editor. The Mac app opens to **Song select**. Pick **Play** or **Edit**, select a song with ↑ and ↓, and press Enter. Play starts the chart. Edit opens the beat grid. The headphones button previews the song. Star ratings describe the base 4K chart. Your imported songs and edits stay on this Mac.
+
+During gameplay, press **Esc** to freeze the song and open the pause menu. **Resume** keeps your score and position. **Retry** restarts the chart. **Song select** leaves the run.
 
 ## Map a song
 
-1. Choose **Import → Import audio** and select an MP3. Automatic timing places a timing point at each sustained tempo change. Click a point in **Timing** to seek to it. Use **Edit timing points** to adjust its offset, BPM or beats per bar. **Detect tempo changes** previews a fresh tempo map for an existing song. Applying it supports Undo.
+1. From Song select, choose **Edit**, then **Import → Import audio** and select an MP3. Automatic timing places a timing point at each sustained tempo change. Click a point in **Timing** to seek to it. Use **Edit timing points** to adjust its offset, BPM or beats per bar. **Detect tempo changes** previews a fresh tempo map for an existing song. Applying it supports Undo.
 2. Click the waveform to choose a starting point. Press **Record**, then play **D F J K**. Brief presses make taps. Longer presses make holds. Simultaneous presses across lanes make chords. Record another pass to add layers. Same-lane collisions leave the existing note intact.
 3. Adaptive beat snap considers straight subdivisions from a full beat through a sixteenth of a beat, plus thirds, sixths and twelfths. Turn Adaptive beat snap off to lock recording and drawing to the displayed division. An eighth note is half a quarter-note beat. The 1/3 beat grid gives eighth-note triplets.
 4. Use the pencil to place a tap or drag out a hold. The pointer moves notes between lanes and times, or resizes a hold from its far end. Double-click a note for its exact times and hitsound additions. The eraser, Delete, undo and redo support corrections. Scroll the playfield to inspect another passage.
-5. Switch to **Play** and press **Play**. Press and release holds at the judgement line. Six timing grades, accuracy, combo and a million-point practice score track the run from the selected cursor. Settings include three note skins, scroll speed, playback rate, mirrored lanes, one-bar count-in, three hitsound kits, two volume controls, a long note threshold and universal offset.
+5. Return to **Song select**, choose **Play**, and press Enter on the chart. Press and release holds at the judgement line. Six timing grades, accuracy, combo and a million-point practice score track the run. Settings include three note skins, scroll speed, playback rate, mirrored lanes, one-bar count-in, six hitsound kits, two volume controls, a long note threshold and universal offset.
 6. **Export** downloads an .osz package with the song and chart, or a standalone .osu chart. New packages can include the selected hitsound. Export to back up your work before clearing app data.
 
 ## Universal offset
 
-In **Settings → Audio**, enter a universal offset or choose **Calibrate**. Listen to the two-beat lead-in, tap eight metronome clicks, then apply the suggested millisecond value. A positive offset brings notes earlier relative to the music. A negative value brings them later. This device preference applies to the playfield, judgements, metronome, preview hitsounds and live recording across beatmaps. Beatmap timing points and existing exported note timestamps stay in song time. [osu! universal offset](https://osu.ppy.sh/wiki/en/Offset/Universal_offset)
+In **Settings → Audio**, choose **Calibrate**, listen to two beats, then tap along for eight clicks. Apply the suggested offset or enter a value in milliseconds. Positive values delay the soundtrack, metronome, and hitsounds against the judgement line. Negative values advance the soundtrack and scheduled hitsounds. A live tap can sound as soon as its key reaches the audio engine. Calibration uses the same selected hitsound as gameplay. The offset applies across beatmaps at every playback rate. [osu! universal offset](https://osu.ppy.sh/wiki/en/Offset/Universal_offset)
 
 ## Compatibility
 
@@ -40,5 +42,7 @@ The ten-agent hosting and architecture plan is in [PLAN.md](PLAN.md). Production
 Open **build/Tap4K.app** in Finder to run the standalone Mac version. You can also drag it into Applications. It bundles the editor, four-key gameplay, demo audio and hitsounds, and uses the system WebKit renderer inside a Swift/AppKit window. All app resources load from the bundle. Imported music, beat detection and autosave stay on the Mac.
 
 Use **File → Import** (⌘O) for an audio file or beatmap, **File → Export Beatmap** (⌘S) to save a chart or package, and **Tap4K → Settings** (⌘,) for calibration. To bring a website session across, export its .osz, import that file in the Mac app and enter your universal offset once.
+
+During playback, a macOS display link drives the canvas at the screen's available cadence. The renderer indexes notes by column and draws the visible time range, including long notes that started outside the window. On a 120 Hz Mac display, a 20,000-note test chart had a median interval of 8 ms between canvas draws, compared with 33 ms using the previous WebKit animation clock. Physical display latency depends on the screen and system.
 
 The universal binary targets macOS 14 or later on Apple silicon and Intel. With Apple's Command Line Tools installed, run `./macos/build.sh` to rebuild or `./macos/test.sh` to run the offline Mac integration check. The local build uses an ad-hoc signature. Public distribution would require Developer ID signing and notarization for the usual Gatekeeper experience.

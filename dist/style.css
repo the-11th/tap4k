@@ -16,3 +16,17 @@ dialog{width:min(460px,calc(100% - 24px));max-height:88dvh;padding:0;border:1px 
 #errorTicks line {stroke:#faf6ff;stroke-width:1.6;animation:hit-trail 2.4s linear both}
 body:not(.playing) #errorTicks line {animation-play-state:paused}
 @keyframes hit-trail {0%,18% {opacity:1} 100% {opacity:0}}
+
+#pauseScreen {position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;padding:0;margin:0;border:0;border-radius:0;background:transparent;color:#f8f3fa}
+#pauseScreen[open] {display:grid;place-items:center}
+#pauseScreen::backdrop {background:linear-gradient(125deg,#121222ed,#21182de6 58%,#17131bee);backdrop-filter:blur(7px)}
+.pause-panel {width:min(320px,78%);text-align:left}
+#pauseHeading {margin:0 0 12px;font-size:clamp(46px,8vh,79px);font-weight:740;line-height:1;letter-spacing:-.065em}
+#pauseSong {font-size:18px}
+#pauseStats {color:#c6becf;font:12px var(--mono);margin:5px 0 15px}
+.pause-progress {height:3px;background:#ffffff1f;margin-bottom:24px}
+.pause-progress b {display:block;transform-origin:left;height:100%;background:#f6a1cb}
+.pause-panel nav {display:grid;gap:4px}
+.pause-panel button {padding:10px 18px;justify-content:flex-start;font-size:17px;font-weight:600;border:0;border-radius:2px 13px 13px 2px;gap:12px;color:#e6dce8}
+.pause-panel button:hover,.pause-panel button:focus-visible {background:#ffffff16}
+#pauseResume {background:linear-gradient(100deg,#ed9ec2,#c08ebf);color:#231b26}

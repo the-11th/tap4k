@@ -1,11 +1,22 @@
+import {beatmapTime} from './offset.js';
+
+const clickKits = {
+  'Porcelain': {pitch: 1220, decay: .007, ring: 2.27, bass: 470, noise: .15},
+  'Soft Pop': {pitch: 890, decay: .009, ring: 1.78, bass: 330, noise: .08},
+  'Dry Tick': {pitch: 1680, decay: .0045, ring: 2.71, bass: 590, noise: .28}
+};
+export const hitsoundKits = [...Object.keys(clickKits), 'Soft', 'Rim', 'Glass'];
+
 export class StudioAudio {
-  constructor() {
-    this.ctx = new AudioContext();
+  constructor(context = new AudioContext({latencyHint: 'interactive'})) {
+    this.ctx = context;
     this.music = this.ctx.createGain();
     this.hit = this.ctx.createGain();
     this.music.connect(this.ctx.destination);
     this.hit.connect(this.ctx.destination);
-    this.bank = new Map()
+    this.bank = new Map();
+    this.samples = new Set();
+    this.universalOffset = 0
   }
   async unlock() {
     await this.ctx.resume()
@@ -17,12 +28,22 @@ export class StudioAudio {
     a.playbackRate.value = rate;
     this.rate = rate;
     a.connect(this.music);
-    this.anchor = this.ctx.currentTime + delay;
+    // The chart stays on the transport clock. Shift the actual soundtrack against it.
+    // Protect the first sample when a negative offset needs a lead-in from song start.
+    const shift = this.universalOffset / 1000, current = this.ctx.currentTime;
+    this.anchor = current + Math.max(delay, ms === 0 ? -shift : 0);
     this.offset = ms;
     this.source = a;
-    a.start(this.anchor, ms / 1000)
+    const when = Math.max(current, this.anchor + Math.min(0, shift), this.timeForNote(0));
+    const mediaPosition = (when - this.timeForNote(0)) * rate;
+    if (mediaPosition < buffer.duration) a.start(when, Math.max(0, mediaPosition))
   }
   stop() {
+    for (const sample of this.samples) {
+      sample.stop();
+      sample.disconnect();
+    }
+    this.samples.clear();
     if (this.source) {
       try {
         this.source.stop()
@@ -45,17 +66,41 @@ export class StudioAudio {
   now(eventTime) {
     return this.offset + 1000 * (this.outputTime(eventTime) - this.anchor) * this.rate
   }
+  timeForNote(noteTime) {
+    return this.anchor + (noteTime - this.offset) / (1000 * this.rate) + this.universalOffset / 1000;
+  }
+  musicPosition(chartTime) {
+    return beatmapTime(chartTime, -this.universalOffset, this.rate);
+  }
+  tapTime(stamp) {
+    // Never predict a live input. Include elapsed event-delivery time when scheduling it.
+    const time = this.ctx.currentTime;
+    if (this.universalOffset <= 0) return time;
+    const eventClock = stamp == null ? this.outputTime() : this.outputTime(stamp);
+    return Math.max(time, eventClock + this.universalOffset / 1000);
+  }
   kitBuffer(kit, downbeat = false) {
     const key = kit + (downbeat ? '1' : '0');
     let buf = this.bank.get(key);
     if (!buf) {
-      const sr = this.ctx.sampleRate, duration = kit === 'Glass' ? .095 : .052;
+      const click = clickKits[kit], sr = this.ctx.sampleRate;
+      const duration = click ? click.decay * 6 : kit === 'Glass' ? .095 : .052;
       buf = this.ctx.createBuffer(1, Math.floor(sr * duration), sr);
       const arr = buf.getChannelData(0);
       let seed = 12345;
       for (let i = 0; i < arr.length; i++) {
         const t = i / sr;
         seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        if (click) {
+          // Damped, slightly inharmonic resonances and a short filtered attack.
+          const phase = 2 * Math.PI * click.pitch * (downbeat ? 1.18 : 1) * t;
+          const tone = Math.sin(phase) * .47 + Math.sin(phase * click.ring) * .19;
+          const body = .25 * Math.sin(2 * Math.PI * click.bass * t) * Math.exp(-t / .009);
+          const noise = click.noise * (seed / 2147483648 - 1) * Math.exp(-t / .0012);
+          arr[i] = (tone * Math.exp(-t / click.decay) + body + noise) *
+              Math.min(1, t / .0006, (duration - t) / .003) * .85;
+          continue;
+        }
         const freq = downbeat ? 1450 : 1050, phase = t * freq * 2 * Math.PI;
         const signal = kit === 'Glass' ? Math.sin(phase) * .8 + Math.sin(phase * 2.34) * .2 :
             kit === 'Rim' ? Math.sin(phase * 1.35) * .4 + ((seed / 4294967296) * 2 - 1) * .6 :
@@ -67,20 +112,22 @@ export class StudioAudio {
     }
     return buf
   }
-  sample(buffer, volume = 1) {
+  sample(buffer, volume = 1, when = this.tapTime()) {
     const src = this.ctx.createBufferSource(), gain = this.ctx.createGain();
     gain.gain.value = volume;
     src.buffer = buffer;
     src.connect(gain);
     gain.connect(this.hit);
-    src.start();
+    this.samples.add(src);
+    src.start(Math.max(when, this.ctx.currentTime));
     src.onended = () => {
+      this.samples.delete(src);
       src.disconnect();
       gain.disconnect()
     }
   }
-  sound(kit, accent = false) {
-    this.sample(this.kitBuffer(kit, accent))
+  sound(kit, accent = false, when) {
+    this.sample(this.kitBuffer(kit, accent), 1, when)
   }
 }
 export function analyzeBuffer(buffer) {

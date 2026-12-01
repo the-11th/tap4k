@@ -1,3 +1,5 @@
+import {maniaStars} from './difficulty.js';
+
 let opening;
 function db() {
   return opening ??= new Promise((resolve, reject) => {
@@ -32,7 +34,21 @@ export async function restore(key) {
   return chart.result ? {chart: chart.result, media: media.result} : null;
 }
 export async function listSongs() {
-  const tx = (await db()).transaction('songs'), entries = tx.objectStore('songs').getAll();
+  const database = await db();
+  const tx = database.transaction(['songs','charts'], 'readwrite');
+  const songs = tx.objectStore('songs'), charts = tx.objectStore('charts');
+  const entries = songs.getAll();
+  entries.onsuccess = () => {
+    for (const song of entries.result) {
+      if (Number.isFinite(song.stars)) continue;
+      const request = charts.get(song.key);
+      request.onsuccess = () => {
+        if (!request.result?.p?.notes) return;
+        song.stars = maniaStars(request.result.p.notes);
+        songs.put(song,song.key);
+      };
+    }
+  };
   await completion(tx);
   return entries.result;
 }

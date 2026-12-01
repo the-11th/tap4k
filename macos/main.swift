@@ -31,8 +31,8 @@ final class Application: NSObject, NSApplicationDelegate {
         }
         let view = menu("View")
         view.addItem(withTitle: "Song Select", action: #selector(songSelect), keyEquivalent: "0").target = self
-        view.addItem(withTitle: "Play", action: #selector(playMode), keyEquivalent: "1").target = self
-        view.addItem(withTitle: "Beatmap Editor", action: #selector(editMode), keyEquivalent: "2").target = self
+        view.addItem(withTitle: "Play Mode", action: #selector(playMode), keyEquivalent: "1").target = self
+        view.addItem(withTitle: "Edit Mode", action: #selector(editMode), keyEquivalent: "2").target = self
         view.addItem(.separator())
         let full = view.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
         full.keyEquivalentModifierMask = [.control,.command]
@@ -41,8 +41,8 @@ final class Application: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
     @objc func songSelect() { player.command("dockSongs") }
-    @objc func playMode() { player.command("playTab") }
-    @objc func editMode() { player.command("editorTab") }
+    @objc func playMode() { player.command("dockPlay") }
+    @objc func editMode() { player.command("dockEdit") }
     @objc func settings() { player.command("settings") }
     @objc func openChart() { player.command("importBtn") }
     @objc func exportChart() { player.command("exportBtn") }

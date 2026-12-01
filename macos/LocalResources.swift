@@ -6,7 +6,7 @@ final class LocalResources: NSObject, WKURLSchemeHandler {
     static let home = URL(string: "phaseform://app/index.html")!
     private let root: URL
     private let types = ["html": "text/html", "js": "text/javascript", "css": "text/css",
-                         "svg": "image/svg+xml", "mp3": "audio/mpeg", "wav": "audio/wav"]
+                         "svg": "image/svg+xml", "ttf": "font/ttf", "mp3": "audio/mpeg", "wav": "audio/wav"]
     init(root: URL) { self.root = root.resolvingSymlinksInPath() }
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
@@ -21,7 +21,7 @@ final class LocalResources: NSObject, WKURLSchemeHandler {
             let bytes = try Data(contentsOf: file, options: .mappedIfSafe)
             let headers = ["Content-Type": mime, "Content-Length": String(bytes.count),
                            "Access-Control-Allow-Origin": "*",
-                           "Content-Security-Policy": "default-src 'none'; script-src phaseform:; style-src phaseform: 'unsafe-inline'; img-src phaseform: data: blob:; connect-src phaseform:; worker-src phaseform: blob:; media-src phaseform: blob:; object-src 'none'; base-uri 'none'; form-action 'none'"]
+                           "Content-Security-Policy": "default-src 'none'; script-src phaseform:; style-src phaseform: 'unsafe-inline'; font-src phaseform:; img-src phaseform: data: blob:; connect-src phaseform:; worker-src phaseform: blob:; media-src phaseform: blob:; object-src 'none'; base-uri 'none'; form-action 'none'"]
             task.didReceive(HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)!)
             task.didReceive(bytes)
             task.didFinish()

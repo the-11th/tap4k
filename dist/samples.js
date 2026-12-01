@@ -1,15 +1,9 @@
+import {sampleControlAt} from './chart-index.js';
 const normalize = s => s.replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
 const banks = ['', 'normal', 'soft', 'drum'];
 export function sampleNames(note, project) {
-  const fields = (note.sample ?? '').split(':'), controls = [
-    ...project.points.map(p => [p.t, p.fields ?? []]),
-    ...(project.inherited ?? []).map(a => [+a[0], a])
-  ].sort((a, b) => a[0] - b[0]);
-  let active = [];
-  for (const [t, a] of controls) {
-    if (t > note.t) break;
-    active = a
-  }
+  const fields = (note.sample ?? '').split(':');
+  const active = sampleControlAt(project, note.t);
   const normal = banks[+fields[0] || +active[3]] || 'normal',
         addition = banks[+fields[1]] || normal, index = +fields[2] || +active[4] || 1,
         suffix = index > 1 ? index : '';

@@ -7,8 +7,6 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand"><img src="./assets/mark.svg" alt=""><span>Tap4K</span></div>
-  <span class="navdivider"></span>
   <nav aria-label="Game mode">
     <button id="editorTab" class="tab active">Edit</button><button id="playTab" class="tab">Play</button>
   </nav>
@@ -21,15 +19,15 @@
 </header>
 <section id="songSelect" aria-labelledby="libraryHeading" hidden>
   <img id="selectBackdrop" aria-hidden="true" alt=""><div class="select-wash"></div>
-  <header class="select-heading"><h1 id="libraryHeading">Song select</h1><span id="songCount"></span></header>
+  <header class="select-heading"><h1 id="libraryHeading">Song select</h1></header>
   <div class="select-columns">
     <section id="songHero" aria-label="Selected beatmap">
       <div class="art-frame"><img id="songArt" alt="Selected beatmap artwork"><span class="key-mode"><i data-i="columns"></i>4K</span></div>
-      <div class="song-credits"><span id="selectArtist"></span><h2 id="selectTitle"></h2><p><b id="selectVersion"></b><span id="selectMapper"></span></p></div>
+      <div class="song-credits"><span id="selectArtist"></span><h2 id="selectTitle"></h2><p><b id="selectVersion" title="Base 4K star rating"></b><span id="selectMapper"></span></p></div>
       <div class="map-stats"><span><i data-i="pulse"></i><b id="selectTempo"></b></span><span><i data-i="clock"></i><b id="selectLength"></b></span><span><i data-i="columns"></i><b id="selectNotes"></b></span></div>
       <div class="launch-actions"><button id="songPlay"><i data-i="launch"></i>Play</button><button id="songEdit"><i data-i="mapEdit"></i>Edit</button><button id="songPreview" title="Preview audio" aria-label="Preview audio"><i data-i="headphones"></i></button></div>
     </section>
-    <section class="song-browser" aria-label="Beatmaps"><label class="song-search"><i data-i="search"></i><input type="search" id="songSearch" aria-label="Search beatmaps" placeholder="Search beatmaps"></label><div id="songList" aria-label="Beatmap list"></div><p id="songEmpty" hidden>No matching beatmaps.</p><button id="songImport"><i data-i="importSong"></i>Import beatmap or audio</button></section>
+    <section class="song-browser" aria-label="Beatmaps"><label class="song-search"><i data-i="search"></i><input type="search" id="songSearch" aria-label="Search beatmaps" placeholder="Search beatmaps"></label><div id="songList" aria-label="Beatmap list"></div><p id="songEmpty" hidden>No matching beatmaps.</p><div class="browser-footer"><span id="songCount"></span><button id="songImport"><i data-i="importSong"></i><span class="import-play">Import beatmap</span><span class="import-edit">Import beatmap or audio</span></button></div></section>
   </div>
 </section>
 <main>
@@ -46,7 +44,7 @@
   <div class="workspace">
     <section class="highway panel">
       <div class="panelhead">
-        <h2 id="highTitle">Playfield</h2><span id="noteCounts"></span>
+        <h2 id="highTitle">Note grid</h2><span id="noteCounts"></span>
         <div class="tools" id="toolset">
           <button class="tool active" data-tool="select" aria-label="Select and move notes" title="Select (V)"><i data-i="cursor"></i></button>
           <button class="tool" data-tool="draw" aria-label="Draw notes" title="Place notes (B)"><i data-i="pencil"></i></button>
@@ -98,10 +96,9 @@
   <footer><div><span><kbd>Space</kbd> Play / pause</span><span><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Keys</span></div><button id="shortcuts"><i data-i="keyboard"></i> Controls</button></footer>
 </main>
 <nav id="gameDock" aria-label="Game controls" hidden>
-  <div class="dock-brand"><img src="./assets/mark.svg" alt="">Tap4K</div>
   <button id="dockSongs"><i data-i="songStack"></i><span>Song select</span></button>
-  <button id="dockPlay"><i data-i="columns"></i><span>Playfield</span></button>
-  <button id="dockEdit"><i data-i="mapEdit"></i><span>Editor</span></button>
+  <button id="dockPlay" aria-pressed="true"><i data-i="columns"></i><span>Play mode</span></button>
+  <button id="dockEdit" aria-pressed="false"><i data-i="mapEdit"></i><span>Edit mode</span></button>
   <span class="dock-space"></span>
   <button id="dockImport" title="Import (⌘O)" aria-label="Import"><i data-i="importSong"></i></button>
   <button id="dockExport" title="Export beatmap (⌘S)" aria-label="Export beatmap"><i data-i="exportSong"></i></button>

@@ -1,3 +1,4 @@
+import {maniaStars} from './difficulty.js';
 import {demoProject, id} from './core.js';
 
 const violet = 'violet-horizon';
@@ -6,12 +7,12 @@ const tracks = [
   ['tidal-glass', 'Tidal Glass', 'Normal', 104, 'tidal-glass.svg', 'wav'],
   ['afterburn', 'Afterburn', 'Hyper', 160, 'afterburn.svg', 'wav']
 ];
-export function songSummary(key, p, duration, artwork) {
+export function songSummary(key, p, duration, artwork, stars = maniaStars(p.notes)) {
   const tempos = p.points.map(point => Math.round(60000 / point.beat));
   const min = Math.min(...tempos), max = Math.max(...tempos);
   return {key, title:p.title, artist:p.artist, version:p.version, creator:p.creator,
           tempo:min === max ? String(min) : min + '–' + max, duration,
-          notes:p.notes.length, holds:p.notes.filter(n => n.end != null).length, artwork};
+          notes:p.notes.length, stars, holds:p.notes.filter(n => n.end != null).length, artwork};
 }
 function makeProject(key, title, version, bpm, ext) {
   if (key === violet) return demoProject();

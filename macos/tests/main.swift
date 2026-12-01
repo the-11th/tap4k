@@ -26,8 +26,17 @@ import WebKit
             if (try? await player.web.evaluateJavaScript(expression)) as? Bool == true { return }
             try await Task.sleep(nanoseconds: 150_000_000)
         }
-        let status = try? await player.web.evaluateJavaScript("JSON.stringify([document.body.className,document.visibilityState,document.querySelector('#trackTitle')?.textContent,document.querySelector('#toast')?.textContent,document.querySelector('#desktopStartText')?.textContent,document.querySelector('#preciseTime')?.textContent])")
+        let status = try? await player.web.evaluateJavaScript("JSON.stringify([document.body.className,document.visibilityState,document.querySelector('#trackTitle')?.textContent,document.querySelector('#toast')?.textContent,document.querySelector('#pauseScreen')?.open,document.querySelector('#preciseTime')?.textContent])")
         throw NSError(domain: "Tap4K test", code: 1, userInfo: [NSLocalizedDescriptionKey: "Timed out: " + expression + " " + String(describing: status)])
+    }
+    func snapshot(_ name: String) async throws {
+        guard ProcessInfo.processInfo.environment["TAP4K_TEST_SCREENSHOT"] == "1" else { return }
+        let image = try await player.web.takeSnapshot(configuration: nil)
+        if let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+            let path = FileManager.default.temporaryDirectory.appendingPathComponent(name + ".png")
+            try png.write(to: path)
+            print("Screenshot:", path.path)
+        }
     }
     func run() async throws {
         let store = WKWebsiteDataStore(forIdentifier: UUID())
@@ -43,6 +52,7 @@ import WebKit
             let foreground = WKUserScript(source: """
                 Object.defineProperty(document,'hidden',{get:()=>false});
                 window.requestAnimationFrame=callback=>setTimeout(()=>callback(performance.now()),16);
+                window.cancelAnimationFrame=id=>clearTimeout(id);
                 window.addEventListener('blur',e=>e.stopImmediatePropagation(),true);
                 """, injectionTime: .atDocumentStart, forMainFrameOnly: true)
             player.web.configuration.userContentController.addUserScript(foreground)
@@ -50,19 +60,50 @@ import WebKit
         player.open()
         NSApp.activate(ignoringOtherApps: true)
         try await waitFor("document.querySelector('#saveText')?.textContent === 'Saved locally'")
+        // Render actual Web Audio buffers and inspect the soundtrack and hitsound channels separately.
+        _ = try await evaluate("""
+            const {StudioAudio}=await import('./audio.js');
+            const hz=48000;
+            for (const shift of [-60,0,80]) {
+                const ctx=new OfflineAudioContext(2,hz,hz), mixer=new StudioAudio(ctx);
+                const channels=ctx.createChannelMerger(2);
+                mixer.music.disconnect();mixer.hit.disconnect();
+                mixer.music.connect(channels,0,0);mixer.hit.connect(channels,0,1);channels.connect(ctx.destination);
+                const song=ctx.createBuffer(1,hz/4,hz);
+                song.getChannelData(0)[hz/10]=1;
+                const click=ctx.createBuffer(1,16,hz);click.getChannelData(0)[0]=1;
+                mixer.universalOffset=shift;
+                mixer.start(song,0,1,.2);
+                mixer.sample(click);
+                mixer.sample(click,1,mixer.timeForNote(100));
+                const mix=await ctx.startRendering();
+                const peaks=channel=>{
+                    const out=[],data=mix.getChannelData(channel);
+                    for(let i=0;i<data.length;i++) if(Math.abs(data[i])>.5) out.push(i);
+                    return out;
+                };
+                const music=peaks(0),hits=peaks(1);
+                const expectedBeat=Math.round(hz*(.3+shift/1000));
+                const expectedTap=Math.round(hz*Math.max(0,shift)/1000);
+                if(music.length!==1 || hits.length!==2 || Math.abs(music[0]-expectedBeat)>1 ||
+                   Math.abs(hits[1]-expectedBeat)>1 || Math.abs(hits[0]-expectedTap)>1)
+                    throw Error('Rendered audio offset '+shift+' ms: music='+music+', hits='+hits);
+            }
+            return true;
+            """)
         try await waitFor("document.body.classList.contains('selecting') && document.querySelectorAll('.song-row').length===3")
         assert(player.window.toolbar == nil)
-        if ProcessInfo.processInfo.environment["TAP4K_TEST_SCREENSHOT"] == "1" {
-            let image = try await player.web.takeSnapshot(configuration: nil)
-            if let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
-                let path = FileManager.default.temporaryDirectory.appendingPathComponent("song-select.png")
-                try png.write(to: path)
-                print("Screenshot:", path.path)
-            }
-        }
+        try await snapshot("song-select")
         _ = try await evaluate("""
             const list=document.querySelector('#songList'), search=document.querySelector('#songSearch');
+            await document.fonts.ready;
+            if (!document.fonts.check('600 40px "Barlow Condensed"')) throw Error('Song select font is unavailable');
+            if (!/★/.test(document.querySelector('#selectVersion').textContent)) throw Error('Star rating is missing');
             if (!document.querySelector('#dockSongs svg') || !document.querySelector('#songPlay svg')) throw Error('Missing in-game buttons');
+            if (document.querySelector('.dock-brand') || document.querySelector('#songEdit').getClientRects().length || !document.querySelector('#songPlay').getClientRects().length)
+                throw Error('Play mode exposes edit actions or the removed brand');
+            const selected=list.querySelector('[aria-pressed="true"]'), other=list.querySelector('[aria-pressed="false"]');
+            if (other.getBoundingClientRect().left-selected.getBoundingClientRect().left < 8) throw Error('Selected song does not protrude');
             search.value='tidal';search.dispatchEvent(new Event('input'));
             if(list.children.length!==1 || document.querySelector('#selectTitle').textContent!=='Tidal Glass') throw Error('Search failed');
             document.querySelector('#songPreview').click();
@@ -70,12 +111,16 @@ import WebKit
             """)
         try await waitFor("document.querySelector('#songPreview').getAttribute('aria-pressed')==='true'")
         _ = try await evaluate("""
+            document.querySelector('#dockEdit').click();
+            if(!document.body.classList.contains('mapping') || document.querySelector('#songPlay').getClientRects().length) throw Error('Edit mode still exposes Play');
+            document.querySelector('#songPlay').click();
             document.querySelector('#songEdit').click(); return true;
             """)
         try await waitFor("!document.body.classList.contains('selecting') && document.querySelector('#trackTitle').textContent==='Tidal Glass' && !document.body.classList.contains('practice')")
         player.command("dockSongs")
         try await waitFor("document.body.classList.contains('selecting')")
         _ = try await evaluate("""
+            document.querySelector('#dockPlay').click();
             document.querySelector('.song-row[data-key="violet-horizon"]').click();
             document.querySelector('#songPlay').click();return true;
             """)
@@ -96,6 +141,11 @@ import WebKit
                 tap(notes[2].lane,notes[2].t);
                 const hold=notes.find(n=>n.end!==null);
                 time=hold.t;key('keydown',hold.lane);
+                window.dispatchEvent(new KeyboardEvent('keydown',{code:'Escape',bubbles:true}));
+                document.querySelector('#pauseResume').click();
+                for(let i=0;i<100 && !document.body.classList.contains('playing');i++)
+                    await new Promise(resolve=>setTimeout(resolve,10));
+                if(!document.body.classList.contains('playing')) throw Error('Held note did not resume');
                 time=hold.end+50;key('keyup',hold.lane);
                 const x=[...ticks.children].map(t=>Number(t.getAttribute('x1')));
                 if(x.length!==5 || x[0]>=120 || x[1]<=120 || x[2]!==120 || x[3]!==120 || x[4]<=x[1])
@@ -103,13 +153,22 @@ import WebKit
                 if(!document.querySelector('#errorSummary').textContent.includes('average 10 ms'))
                     throw Error('Recent hit error average is incorrect');
             } finally {StudioAudio.prototype.now=original}
-            document.querySelector('#play').click();
-            document.querySelector('#rewind').click();
-            if(ticks.childElementCount || document.querySelector('#errorMean').getAttribute('visibility')!=='hidden')
-                throw Error('Hit error history survived a restart');
+            window.dispatchEvent(new KeyboardEvent('keydown',{code:'Escape',bubbles:true}));
+            const pause=document.querySelector('#pauseScreen');
+            if(!pause.open || ticks.childElementCount!==5) throw Error('Pause lost timing history');
+            document.querySelector('#editorTab').click();
+            if(!document.body.classList.contains('practice')) throw Error('Shortcut bypassed the pause menu');
+            document.querySelector('#pauseRetry').click();
             return true;
             """)
+        try await waitFor("document.body.classList.contains('playing') && !document.querySelector('#errorTicks').childElementCount")
         _ = try await evaluate("""
+            window.dispatchEvent(new KeyboardEvent('keydown',{code:'Escape',bubbles:true}));
+            document.querySelector('#pauseLeave').click();return true;
+            """)
+        try await waitFor("document.body.classList.contains('selecting')")
+        _ = try await evaluate("""
+            document.querySelector('#dockEdit').click();
             if (document.querySelector('#trackTitle').textContent !== 'Violet Horizon') throw Error('Missing demo');
             let blocked = false;
             try { await fetch('https://offline.invalid/'); } catch { blocked=true; }
@@ -149,6 +208,25 @@ import WebKit
             const zip=await JSZip.loadAsync(bytes);
             const osu=await zip.file(Object.keys(zip.files).find(n=>n.endsWith('.osu'))).async('string');
             if (!zip.file('Offline check.mp3') || !osu.includes(',128,') || !osu.includes('[TimingPoints]')) throw Error('Invalid export');
+            // A 1.2 library has chart data but no star value in its song summaries.
+            const db=await new Promise((resolve,reject)=>{
+                const req=indexedDB.open('phaseform-studio',2);
+                req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+            });
+            await new Promise((resolve,reject)=>{
+                const tx=db.transaction('songs','readwrite'), store=tx.objectStore('songs');
+                const cursor=store.openCursor();
+                cursor.onsuccess=()=>{
+                    const item=cursor.result;
+                    if(!item) return;
+                    const summary=item.value;delete summary.stars;item.update(summary);item.continue();
+                };
+                tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
+            });
+            db.close();
+            const {listSongs}=await import('./storage.js');
+            const migrated=await listSongs();
+            if (!migrated.length || migrated.some(song=>!Number.isFinite(song.stars))) throw Error('Legacy star rating migration failed');
             return true;
             """,args:["encoded":bytes.base64EncodedString()])
         player.web.reload()
@@ -159,14 +237,21 @@ import WebKit
             if(document.querySelector('#universalOffset').value!=='34') throw Error('Offset restore failed');
             document.querySelector('#closeDialog').click();
             if(document.querySelectorAll('.song-row').length!==4 || document.querySelector('#selectTitle').textContent!=='Offline check') throw Error('Library did not persist the selected import');
+            document.querySelector('#dockPlay').click();
             document.querySelector('#songPlay').click();return true;
             """)
         try await waitFor("document.querySelector('#preciseTime').textContent >= '00:01.000' && document.body.classList.contains('playing')")
         _ = try await evaluate("window.dispatchEvent(new KeyboardEvent('keydown',{code:'Escape',bubbles:true}));return true")
-        try await waitFor("document.querySelector('#desktopStartText').textContent==='Resume' && !document.body.classList.contains('playing')")
-        player.command("editorTab")
-        try await waitFor("!document.body.classList.contains('practice') && !document.querySelector('#editorControls').hidden")
-        print("Verified song search, bundled charts, library persistence, in-game controls, desktop play/pause, bundled demo, MP3 analysis, DFJK tap and hold recording, native file export, autosave, calibration preference and gameplay.")
+        try await waitFor("document.querySelector('#pauseScreen').open && !document.body.classList.contains('playing')")
+        try await snapshot("pause-screen")
+        _ = try await evaluate("""
+            const time=document.querySelector('#preciseTime').textContent, score=document.querySelector('#hudScore').textContent;
+            await new Promise(r=>setTimeout(r,180));
+            if(document.querySelector('#preciseTime').textContent!==time || document.querySelector('#hudScore').textContent!==score) throw Error('Run advanced while paused');
+            document.querySelector('#pauseResume').click();return true;
+            """)
+        try await waitFor("document.body.classList.contains('playing') && !document.querySelector('#pauseScreen').open")
+        print("Verified song search, bundled charts, library persistence, in-game controls, exclusive Play and Edit modes, pause/resume/retry, bundled demo, MP3 analysis, DFJK tap and hold recording, native file export, autosave, calibration preference and gameplay.")
     }
 }
 MainActor.assumeIsolated {
