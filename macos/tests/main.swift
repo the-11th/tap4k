@@ -97,7 +97,18 @@ import WebKit
         _ = try await evaluate("""
             const list=document.querySelector('#songList'), search=document.querySelector('#songSearch');
             await document.fonts.ready;
-            if (!document.fonts.check('600 40px "Barlow Condensed"')) throw Error('Song select font is unavailable');
+            if (document.querySelector('#songSelect h1')?.id !== 'selectTitle' || document.querySelector('#libraryHeading'))
+                throw Error('The selected song should be the library heading');
+            for (const [selector, family, sample] of [
+                ['#selectTitle','Figtree','Violet Horizon'],
+                ['.song-row-copy strong','Tap4K Keybed','Violet Horizon'],
+                ['#selectArtist','DM Sans','Tap'],
+                ['#selectTempo','Orbitron figures','128']
+            ]) {
+                const style=getComputedStyle(document.querySelector(selector));
+                const faces=await document.fonts.load(style.fontWeight+' 24px "'+family+'"',sample);
+                if (!style.fontFamily.includes(family) || !faces.length) throw Error('Missing '+family+' on '+selector);
+            }
             if (!/★/.test(document.querySelector('#selectVersion').textContent)) throw Error('Star rating is missing');
             if (!document.querySelector('#dockSongs svg') || !document.querySelector('#songPlay svg')) throw Error('Missing in-game buttons');
             if (document.querySelector('.dock-brand') || document.querySelector('#songEdit').getClientRects().length || !document.querySelector('#songPlay').getClientRects().length)
