@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {FrameClock} from '../dist/frame-clock.js';
+import {FrameClock, FrameRateCounter} from '../dist/frame-clock.js';
 
 function simulatedClock(native) {
   let stamp=0, serial=0;
@@ -69,4 +69,21 @@ test('browser-only mode continues on requestAnimationFrame without a watchdog',(
   assert.deepEqual(draws,[17]);
   assert.equal(pending.size,1);
   assert.equal(watchdog.size,0);
+});
+
+test('FPS counts drawn intervals including dropped frames and discards time spent paused',()=>{
+  const label={hidden:true}, counter=new FrameRateCounter(label);
+  counter.setActive(true);
+  for(let i=0;i<=60;i++) counter.rendered(500*i/60);
+  assert.equal(label.textContent,'120 FPS');
+  for(let i=1;i<=25;i++) counter.rendered(500+i*20);
+  assert.equal(label.textContent,'50 FPS');
+  counter.setActive(false);
+  counter.rendered(5000);
+  assert.ok(label.hidden);
+  counter.setActive(true);
+  counter.rendered(10000);
+  assert.equal(label.textContent,'— FPS');
+  for(let i=1;i<=30;i++) counter.rendered(10000+500*i/30);
+  assert.equal(label.textContent,'60 FPS');
 });

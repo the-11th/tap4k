@@ -41,3 +41,34 @@ export class FrameClock {
     this.requestFallback();
   }
 }
+
+export class FrameRateCounter {
+  constructor(label) {
+    this.label = label;
+    this.active = false;
+  }
+
+  setActive(active) {
+    if (this.active === active) return;
+    this.active = active;
+    this.label.hidden = !active;
+    this.label.textContent = '— FPS';
+    this.start = null;
+    this.frames = 0;
+  }
+
+  rendered(time) {
+    if (!this.active) return;
+    if (this.start === null) {
+      this.start = time;
+      return;
+    }
+    this.frames++;
+    const elapsed = time - this.start;
+    if (elapsed < 500) return;
+    const reading = Math.round(this.frames * 1000 / elapsed) + ' FPS';
+    if (reading !== this.label.textContent) this.label.textContent = reading;
+    this.start = time;
+    this.frames = 0;
+  }
+}

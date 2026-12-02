@@ -2,23 +2,20 @@ import {difficultySectionMs} from './difficulty.js';
 import {clamp, partitionPoint} from './core.js';
 import {chartIndex, scrollDistance, timeAtDistance, visitVisibleNotes} from './chart-index.js';
 
-const receptorLayout = new WeakMap();
+const laneLayouts = new WeakMap();
 export const palettes = {
   Orchid: ['#ed88b4', '#ad93f0', '#ad93f0', '#ed88b4'],
   Glacier: ['#72d6de', '#93aaf6', '#93aaf6', '#72d6de'],
   Mono: ['#e0dce6', '#a6a3af', '#a6a3af', '#e0dce6']
 };
-function surface(c) {
-  const w = c.clientWidth, h = c.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2);
-  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
-    c.width = Math.round(w * dpr);
-    c.height = Math.round(h * dpr)
-  }
+function surface(c, w = c.clientWidth, h = c.clientHeight, inset = 0) {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const pixels = Math.round((w - 2 * inset) * dpr), lines = Math.round(h * dpr);
+  if (c.width !== pixels) c.width = pixels;
+  if (c.height !== lines) c.height = lines;
   const g = c.getContext('2d');
-  g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  return {
-    g, w, h
-  }
+  g.setTransform(dpr, 0, 0, dpr, -inset * dpr, 0);
+  return {g, w, h};
 }
 export function waveform(c, peaks, t, duration, points = [], range) {
   const {g, w, h} = surface(c);
@@ -81,21 +78,56 @@ export function geometry(c, s, t) {
     scale
   };
 }
-export function renderGrid(c, s, t) {
-  const {g, w, h} = surface(c), geo = geometry(c, s, t), {left, width, col, hit, y} = geo;
-  const colors = palettes[s.prefs.skin] ?? palettes.Orchid;
-  if(s.desktop&&s.mode==='practice')g.clearRect(0,0,w,h);
-  else {g.fillStyle='#101015';g.fillRect(0,0,w,h)}
+// CSS centers the Retina bitmap in a full-width input surface. Leave a gutter
+// for measure numbers and beat lines; the surrounding stage has no moving pixels.
+function prepareLanes(c, geo, colors) {
+  const {left, width, w, h, hit, col} = geo;
+  const inset = Math.max(0, left - 48);
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const cached = laneLayouts.get(c);
+  if (cached && cached.w === w && cached.h === h && cached.hit === hit &&
+      cached.width === width && cached.dpr === dpr && cached.colors === colors) return cached;
+  const {g} = surface(c, w, h, inset);
+  const bed = surface(c.previousElementSibling, w, h, inset).g;
+  bed.clearRect(inset, 0, w - 2 * inset, h);
+  const glows = [];
   for (let l = 0; l < 4; l++) {
-    g.fillStyle = ['#1a1920', '#17161e', '#17161e', '#1a1920'][l];
-    g.fillRect(left + l * col, 0, col, h);
-    if (s.pressed.has(l)) {
-      const gr = g.createLinearGradient(0, hit - 110, 0, hit);
-      gr.addColorStop(0, 'transparent');
-      gr.addColorStop(1, colors[l] + '65');
-      g.fillStyle = gr;
-      g.fillRect(left + l * col, hit - 110, col, 110)
-    }
+    const x = left + col * l;
+    bed.fillStyle = l === 0 || l === 3 ? '#1a1920' : '#17161e';
+    bed.fillRect(x, 0, col, h);
+    bed.fillStyle = l === 0 ? '#594458' : '#403345';
+    bed.fillRect(x, 0, 1, h);
+    bed.fillStyle = '#111015';
+    bed.fillRect(x, hit + 7, col, h - hit - 7);
+    bed.fillStyle = colors[l] + '18';
+    bed.fillRect(x + 1, hit + 7, col - 1, h - hit - 7);
+    bed.fillStyle = colors[l];
+    bed.fillRect(x + 1, hit + 2, col - 1, 3);
+    const glow = g.createLinearGradient(0, hit - 110, 0, hit);
+    glow.addColorStop(0, 'transparent');
+    glow.addColorStop(1, colors[l] + '65');
+    glows.push(glow);
+  }
+  bed.fillStyle = '#594458';
+  bed.fillRect(left + width, 0, 1, h);
+  c.parentNode.style.setProperty('--lane-left', left + 'px');
+  c.parentNode.style.setProperty('--lane-width', width + 'px');
+  const layout = {w, h, width, hit, dpr, colors, inset, g, glows};
+  laneLayouts.set(c, layout);
+  return layout;
+}
+export function renderGrid(c, s, t) {
+  const geo = geometry(c, s, t), {w, h, left, width, col, hit, y} = geo;
+  const colors = palettes[s.prefs.skin] ?? palettes.Orchid;
+  const {g, inset, glows} = prepareLanes(c, geo, colors);
+  g.clearRect(inset, 0, w - 2 * inset, h);
+  g.save();
+  g.beginPath();
+  g.rect(inset, 0, w - 2 * inset, hit + 2);
+  g.clip();
+  for (const lane of s.pressed.keys()) {
+    g.fillStyle = glows[lane];
+    g.fillRect(left + lane * col, hit - 110, col, 110);
   }
   if (s.mode === 'edit' && s.sectionRange) {
     const [a,b] = s.sectionRange;
@@ -142,10 +174,6 @@ export function renderGrid(c, s, t) {
             left - 12, yy + 3)
       }
     }
-  }
-  for (let l = 0; l <= 4; l++) {
-    g.fillStyle = l === 0 || l === 4 ? '#594458' : '#403345';
-    g.fillRect(left + l * col, 0, 1, h)
   }
   function note(n, ghost = false) {
     if (s.mode === 'practice' &&
@@ -223,21 +251,7 @@ export function renderGrid(c, s, t) {
   if (s.ghost) note(s.ghost, true);
   if (s.running === 'record')
     for (const [lane, ms] of s.pressed) note({lane, t: ms, end: t}, true);
-  g.fillStyle = '#111015';
-  g.fillRect(left, hit + 7, width, h - hit - 7);
-  for (let l = 0; l < 4; l++) {
-    const x = left + col * l;
-    g.fillStyle = colors[l] + '18';
-    g.fillRect(x + 1, hit + 7, col - 1, h - hit - 7);
-    g.fillStyle = colors[l];
-    g.fillRect(x + 1, hit + 2, col - 1, 3)
-  }
-  const previous = receptorLayout.get(c);
-  if (!previous || previous.left !== left || previous.width !== width) {
-    c.parentNode.style.setProperty('--lane-left', left + 'px');
-    c.parentNode.style.setProperty('--lane-width', width + 'px');
-    receptorLayout.set(c, {left, width});
-  }
+  g.restore();
   return geo;
 }
 

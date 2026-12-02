@@ -72,7 +72,7 @@ class PlayerWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDele
             link.add(to: .main, forMode: .common)
         }
         let maxRate = Float(max(1, screen.maximumFramesPerSecond))
-        displayLink?.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, maxRate),
+        displayLink?.preferredFrameRateRange = CAFrameRateRange(minimum: maxRate,
                                                                maximum: maxRate, preferred: maxRate)
     }
 

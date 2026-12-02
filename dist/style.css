@@ -186,3 +186,8 @@ dialog:has(.crop-editor) {width:min(860px,calc(100vw - 32px))}
 .suggested-run button:last-child {color:#86c7ff}
 
 :is(.suggested-chord,.suggested-run)[aria-current="true"] button:first-child {text-decoration:underline;text-underline-offset:3px}
+
+.stage #grid,.stage #laneBed {object-fit:contain}
+.stage #laneBed {pointer-events:none}
+.stage {background:#101015}
+#fps {position:absolute;right:12px;bottom:8px;z-index:2;pointer-events:none;color:#bcb6c4;font:11px var(--mono);font-variant-numeric:tabular-nums}

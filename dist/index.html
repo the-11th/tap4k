@@ -57,11 +57,12 @@
         <h2 id="highTitle">Note chart</h2><span id="noteCounts"></span>
 
       </div>
-      <div class="stage"><canvas id="grid" tabindex="0" aria-label="Four-key playfield"></canvas>
+      <div class="stage"><canvas id="laneBed" aria-hidden="true"></canvas><canvas id="grid" tabindex="0" aria-label="Four-key playfield"></canvas>
         <button type="button" id="skipIntro" hidden>Skip intro <kbd>Space</kbd></button>
         <div id="hud" class="hud" hidden><strong id="hudScore">0000000</strong><span id="hudAccuracy">100.00%</span></div>
         <div class="judgement"><div id="feedback"></div><div id="combo"></div></div>
         <div class="keyrow" id="keyrow"></div>
+        <span id="fps" aria-label="Rendered frames per second" hidden>— FPS</span>
       </div>
       <div id="errorMeter" class="error-meter" hidden>
         <span aria-hidden="true">Early</span>

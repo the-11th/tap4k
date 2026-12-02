@@ -8,7 +8,7 @@ import {decodeCover, editCoverCrop} from './cover-crop.js';
 import {openAudioTrim, cutAudio, trimProject} from './audio-trim.js';
 import {embeddedMp3Cover} from './mp3-cover.js';
 import {HitErrorMeter} from './meter.js';
-import {FrameClock} from './frame-clock.js';
+import {FrameClock, FrameRateCounter} from './frame-clock.js';
 import {chartIndex, invalidateChart, noteIdsOnLine} from './chart-index.js';
 import {geometry, renderGrid, waveform, drawDifficulty, palettes} from './render.js';
 import {savedOffset, tapMeasurement, offsetEstimate} from './offset.js';
@@ -146,11 +146,12 @@ function updateDifficulty() {
 new ResizeObserver(() => { if (graphLevels) drawDifficulty(strainGraph, graphLevels, graphDuration); }).observe(strainGraph);
 function timeUI(t, chart = t) {
   updateDifficulty();
-  songSeek.max = s.duration;
+  if (Number(songSeek.max) !== s.duration) songSeek.max = s.duration;
   songSeek.value = Math.round(t);
   songSeek.setAttribute('aria-valuetext',fmt(t, true));
   const p = section(chart, s.p.points);
-  $('activeMeter').textContent = p.meter + '/4';
+  const meterText = p.meter + '/4';
+  if ($('activeMeter').textContent !== meterText) $('activeMeter').textContent = meterText;
   $('preciseTime').textContent = fmt(t, true);
   $('songProgress').style.transform = 'scaleX(' + clamp(t / s.duration, 0, 1) + ')';
   if (s.mode !== 'edit') return;
@@ -186,7 +187,9 @@ function currentRating() {
   return baseRating;
 }
 function refresh() {
-  frameClock.setPlaying(Boolean(s.running) && !library?.visible);
+  const animating = Boolean(s.running) && !library?.visible;
+  frameClock.setPlaying(animating);
+  fps.setActive(animating);
   const practice = s.mode === 'practice';
   document.body.classList.toggle('mapping', !practice);
   document.body.classList.toggle('practice', practice);
@@ -1215,7 +1218,12 @@ function loop(frameTime) {
       }
       t = leadStart.pos;
       renderGrid(grid, s, s.running === 'practice' ? chart : t);
-      timeUI(t);
+      fps.rendered(performance.now());
+      if (dirty || frameTime - lastTransportUpdate >= 50) {
+        timeUI(t);
+        lastTransportUpdate = frameTime;
+        dirty = false;
+      }
       return
     }
     leadStart = null;
@@ -1234,12 +1242,13 @@ function loop(frameTime) {
   if (dirty || s.running) {
     // Keep falling notes at display cadence. Text, timeline and the small progress bar
     // can update less often without invalidating WebKit layout on every game frame.
-    if (dirty || frameTime - lastTransportUpdate >= 50) {
+    if (!s.running || frameTime - lastTransportUpdate >= 50) {
       timeUI(t, chart);
       if (s.mode === 'edit') waveform(wave, s.peaks, t, s.duration, s.p.points, s.sectionRange);
       lastTransportUpdate = frameTime;
     }
     renderGrid(grid, s, s.proposal?.position ?? chart);
+    fps.rendered(performance.now());
     dirty = false
   }
 }
@@ -2523,6 +2532,7 @@ if (desktop) {
     if ($('saveText').textContent === 'Export to save') throw Error('Export the beatmap to keep a copy.');
   };
 }
+const fps = new FrameRateCounter($('fps'));
 const frameClock = new FrameClock(loop);
 document.fonts.ready.then(() => { dirty = true });
 new ResizeObserver(() => dirty = true).observe(grid);

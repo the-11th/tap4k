@@ -102,6 +102,58 @@ import UniformTypeIdentifiers
             print("Screenshot:", path.path)
         }
     }
+    func benchmarkPlayback(fullScreen: Bool) async throws {
+        try await waitFor("document.body.classList.contains('selecting')")
+        _ = try await evaluate("""
+            const {restore,persist}=await import('./storage.js');
+            const {songSummary}=await import('./songs.js');
+            const {chart,media}=await restore('violet-horizon');
+            const p=chart.p;
+            p.libraryKey='frame-pacing';p.title='Frame pacing';p.notes=[];
+            for(let i=0;i<650;i++){
+                const t=1000+i*70;
+                for(let j=0;j<(i%3===0?3:2);j++)
+                    p.notes.push({id:i+'-'+j,lane:(i+j)%4,t,end:i%19===0 && j===0?t+60:null});
+            }
+            await persist({...chart,p,pos:0,mode:'practice'},media,songSummary(p.libraryKey,p,60000,null));
+            return true;
+            """)
+        player.web.reload()
+        try await waitFor("document.body.classList.contains('selecting') && document.querySelector('#selectTitle').textContent==='Frame pacing'")
+        if fullScreen {
+            try await toggleFullScreen(entering: true)
+            print("Testing native fullscreen at", player.web.bounds.size)
+        }
+        player.command("songPlay")
+        try await waitFor("document.body.classList.contains('playing')")
+        let result = try await evaluate("""
+            const {FrameRateCounter}=await import('./frame-clock.js');
+            const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+            await sleep(1500);
+            const frames=[], original=FrameRateCounter.prototype.rendered;
+            FrameRateCounter.prototype.rendered=function(t){if(this.active)frames.push(t);original.call(this,t)};
+            let i=0;
+            const input=setInterval(()=>{
+                const code=['KeyD','KeyF','KeyJ','KeyK'][i++%4];
+                window.dispatchEvent(new KeyboardEvent('keydown',{code,bubbles:true}));
+                setTimeout(()=>window.dispatchEvent(new KeyboardEvent('keyup',{code,bubbles:true})),34);
+            },90);
+            const start=performance.now();
+            await sleep(25000);
+            const elapsed=performance.now()-start;
+            clearInterval(input);FrameRateCounter.prototype.rendered=original;
+            if(document.hidden || !document.body.classList.contains('playing') || frames.length<2)
+                throw Error('Benchmark interrupted: '+JSON.stringify({frames:frames.length,hidden:document.hidden,scene:document.body.className,time:document.querySelector('#preciseTime').textContent}));
+            const seconds=Array.from({length:Math.floor(elapsed/1000)},(_,i)=>
+                frames.filter(t=>t>=start+1000*i && t<start+1000*(i+1)).length);
+            const gaps=frames.slice(1).map((t,i)=>t-frames[i]).sort((a,b)=>a-b);
+            return JSON.stringify({fps:frames.length*1000/elapsed,slowestSecond:Math.min(...seconds),
+                p95Ms:gaps[Math.floor(gaps.length*.95)],p99Ms:gaps[Math.floor(gaps.length*.99)],
+                hud:document.querySelector('#fps').textContent});
+            """)
+        try await snapshot("gameplay-fps")
+        print("Gameplay benchmark:", result ?? "", "display maximum:", player.window.screen?.maximumFramesPerSecond ?? 0)
+    }
     func run() async throws {
         let store = WKWebsiteDataStore(forIdentifier: UUID())
         // All network requests from this test store go to an unavailable proxy.
@@ -110,7 +162,12 @@ import UniformTypeIdentifiers
         store.proxyConfigurations = [offline]
         let root = Bundle.main.resourceURL!.appendingPathComponent("Studio")
         player = TestWindow(resources: root, store: store)
-        if ProcessInfo.processInfo.environment["TAP4K_TEST_BACKGROUND"] == "1" {
+        let benchmark = ProcessInfo.processInfo.environment["TAP4K_TEST_FPS"] == "1"
+        let testFullScreen = ProcessInfo.processInfo.environment["TAP4K_TEST_FULLSCREEN"] == "1"
+        if benchmark && !testFullScreen, let screen = player.window.screen {
+            player.window.setContentSize(screen.visibleFrame.size)
+        }
+        if !benchmark && ProcessInfo.processInfo.environment["TAP4K_TEST_BACKGROUND"] == "1" {
             // Drive the same gameplay handlers when macOS occludes the automation window.
             // The default test run exercises the real window focus and visibility events.
             let foreground = WKUserScript(source: """
@@ -124,7 +181,11 @@ import UniformTypeIdentifiers
         player.open()
         NSApp.activate(ignoringOtherApps: true)
         try await waitFor("document.querySelector('#saveText')?.textContent === 'Saved locally'")
-        let testFullScreen = ProcessInfo.processInfo.environment["TAP4K_TEST_FULLSCREEN"] == "1"
+        if benchmark {
+            try await benchmarkPlayback(fullScreen: testFullScreen)
+            if testFullScreen { try await toggleFullScreen(entering: false) }
+            return
+        }
         if testFullScreen {
             try await toggleFullScreen(entering: true)
             print("Testing native fullscreen at", player.web.bounds.size)
@@ -295,6 +356,13 @@ import UniformTypeIdentifiers
             await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
             const bounds=window.laneBounds();
             if(bounds.some((v,i)=>Math.abs(v-window.editBounds[i])>.1)) throw Error('Playfield mismatch: edit '+window.editBounds+' play '+bounds);
+            const grid=document.querySelector('#grid'), bed=document.querySelector('#laneBed');
+            if(grid.width>=grid.clientWidth*devicePixelRatio*.8 || bed.width!==grid.width || bed.height!==grid.height)
+                throw Error('Playfield layers did not use lane-sized Retina surfaces');
+            const fps=document.querySelector('#fps'), counter=fps.getBoundingClientRect(), stage=grid.getBoundingClientRect();
+            if(fps.hidden || !counter.width || counter.right>stage.right || counter.bottom>stage.bottom ||
+               counter.left<document.querySelector('#keyrow').getBoundingClientRect().right)
+                throw Error('FPS counter is outside its gameplay corner');
             const original=StudioAudio.prototype.now;
             const ticks=document.querySelector('#errorTicks');
             const key=(type,lane)=>window.dispatchEvent(new KeyboardEvent(type,{code:['KeyD','KeyF','KeyJ','KeyK'][lane],bubbles:true}));
@@ -971,7 +1039,8 @@ import UniformTypeIdentifiers
             const gold = async(lane,time,offset=-12)=>{
                 await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
                 window.tap4kDisplayFrame();
-                const x=Math.round((g.left+(lane+.5)*g.col)*grid.width/grid.clientWidth);
+                const transform=grid.getContext('2d').getTransform();
+                const x=Math.round(transform.a*(g.left+(lane+.5)*g.col)+transform.e);
                 const y=Math.round((g.y(time)+offset)*grid.height/grid.clientHeight);
                 const pixels=grid.getContext('2d').getImageData(x,y-2,1,5).data;
                 for(let i=0;i<pixels.length;i+=4)if(pixels[i]===255 && pixels[i+1]===218 && pixels[i+2]===133)return true;
@@ -1131,7 +1200,7 @@ import UniformTypeIdentifiers
             const saved=await read();
             row.dispatchEvent(new PointerEvent('pointerenter'));
             await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-            const pixels=grid.getContext('2d').getImageData(Math.round((g.left+1.5*g.col)*grid.width/grid.clientWidth),
+            const pixels=grid.getContext('2d').getImageData(Math.round(grid.getContext('2d').getTransform().transformPoint({x:g.left+1.5*g.col,y:0}).x),
                 Math.round(g.y(500)*grid.height/grid.clientHeight)-2,1,5).data;
             if(!pixels.some((v,i)=>i%4===0 && v===134 && pixels[i+1]===199 && pixels[i+2]===255))
                 throw Error('Missing blue destination ghost');
