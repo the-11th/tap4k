@@ -14,6 +14,7 @@ import {savedOffset, tapMeasurement, offsetEstimate} from './offset.js';
 import {StudioAudio, analyzeBuffer, hitsoundKits} from './audio.js';
 import {createPauseScreen} from './pause.js';
 import {maniaStars} from './difficulty.js';
+import {setSongTitle} from './song-title.js';
 import {SongSelect} from './library.js';
 import {bundledSongs, songSummary, waveformPeaks} from './songs.js';
 import {restore, persist, listSongs, savePlay, playsForSong} from './storage.js';
@@ -162,7 +163,7 @@ function refresh() {
   document.body.classList.toggle('mapping', !practice);
   document.body.classList.toggle('practice', practice);
   document.body.classList.toggle('playing', practice && !!s.running);
-  $('trackTitle').textContent = s.p.title;
+  setSongTitle($('trackTitle'),s.p.title);
   if (desktop) updateDesktopScene(practice);
   $('artist').textContent = s.p.artist;
   if (!s.running && s.mode === 'practice' && !library?.visible) {
@@ -623,56 +624,41 @@ function judgementRows(counts) {
     '<div class="resultCell"><small>' + g + '</small><strong>' + (counts[g] || 0) + '</strong></div>'
   ).join('');
 }
-async function showLocalScores() {
-  const song = library.entries.find(entry => entry.key === library.selected);
-  if (!song) return;
-  const title = '<p class="score-map">' + esc(song.title) + '</p>';
-  modal('Local scores', title + '<p id="scoreList">Loading scores…</p>');
+function showLocalScores() {
+  if (!library.visible || $('songScores').disabled || !library.completedPlays.length) return;
+  const grades = ['—','D','C','B','A','S','SS'];
+  const ranked = [...library.completedPlays].sort((a,b) => b.score - a.score ||
+      grades.indexOf(maniaRank(b.accuracy)) - grades.indexOf(maniaRank(a.accuracy)) || b.playedAt - a.playedAt);
+  modal('Local scores','<div id="scoreList"></div>');
   const list = $('scoreList');
-  try {
-    const plays = await library.selectedPlays;
-    if (!list.isConnected || !dialog.open) return;
-    if (!plays.length) {
-      list.textContent = 'No completed plays for this beatmap yet.';
-      return;
-    }
-    const navigation = plays.length > 1 ? '<nav class="play-history-nav" aria-label="Browse previous plays">' +
-        '<button id="newerPlay" type="button">‹ Newer play</button><span id="playPosition" aria-live="polite"></span>' +
-        '<button id="olderPlay" type="button">Older play ›</button></nav>' : '';
-    list.outerHTML = navigation + '<div id="scoreList">' + plays.map((play, i) => {
-      const accuracy = play.accuracy == null ? '—' : play.accuracy.toFixed(2) + '%';
-      const date = new Date(play.playedAt).toLocaleString(undefined, {dateStyle:'medium', timeStyle:'short'});
-      const settings = [play.difficulty, play.rate + '×', play.mirror && 'Mirror',
-                        play.start > 0 && 'From ' + fmt(play.start)].filter(Boolean);
-      return '<details class="local-play"' + (i === 0 ? ' open' : '') + '><summary><time>' +
-          esc(date) + '</time><b>' + play.score.toLocaleString() + ' pts</b><span>' + accuracy +
-          '</span><span class="play-grade" aria-label="Grade ' + maniaRank(play.accuracy) + '">' +
-          maniaRank(play.accuracy) + '</span></summary><p>' + esc(settings.join(' · ')) + ' · Max combo ' + play.maxCombo +
-          '×</p><div class="resultsGrid">' + judgementRows(play.counts) + '</div></details>';
-    }).join('') + '</div>';
-    if (plays.length > 1) {
-      const rows = [...$('scoreList').querySelectorAll('details')];
-      let current = 0;
-      function selectPlay(index) {
-        rows[current].open = false;
-        current = index;
-        rows[current].open = true;
-        $('playPosition').textContent = (index + 1) + ' / ' + rows.length;
-        $('newerPlay').disabled = index === 0;
-        $('olderPlay').disabled = index === rows.length - 1;
-        rows[current].scrollIntoView({block:'nearest'});
-      }
-      rows.forEach((row, index) => row.querySelector('summary').onclick = event => {
-        event.preventDefault();
-        selectPlay(index);
-      });
-      $('newerPlay').onclick = () => selectPlay(current - 1);
-      $('olderPlay').onclick = () => selectPlay(current + 1);
-      selectPlay(0);
-    }
-  } catch {
-    list.textContent = 'Local scores could not be loaded.';
+  const dateFormat = new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'});
+  const rows = ranked.map((play,index) => {
+    const row = document.createElement('details');
+    row.className = 'local-play';
+    row.name = 'local-scores';
+    row.open = index === 0;
+    const grade = maniaRank(play.accuracy);
+    const accuracy = play.accuracy == null ? '—' : play.accuracy.toFixed(2) + '%';
+    const settings = [play.difficulty, play.rate + '×', play.mirror && 'Mirror',
+                      play.start > 0 && 'From ' + fmt(play.start)].filter(Boolean);
+    row.innerHTML = '<summary><span class="play-rank">#' + (index+1) + '</span><b>' +
+        play.score.toLocaleString() + ' pts</b><span class="play-grade" aria-label="Grade ' + grade + '">' +
+        grade + '</span><time datetime="' + new Date(play.playedAt).toISOString() + '">' +
+        esc(dateFormat.format(play.playedAt)) + '</time></summary><p>' + accuracy + ' accuracy · Max combo ' +
+        play.maxCombo + '× · ' + esc(settings.join(' · ')) + '</p><div class="resultsGrid">' +
+        judgementRows(play.counts) + '</div>';
+    return {row,date:play.playedAt};
+  });
+  function sort(byDate) {
+    $('sortScore').setAttribute('aria-pressed', !byDate);
+    $('sortDate').setAttribute('aria-pressed', byDate);
+    const sorted = byDate ? [...rows].sort((a,b) => b.date-a.date) : rows;
+    list.replaceChildren(...sorted.map(item => item.row));
+    list.scrollTop = 0;
   }
+  $('sortScore').onclick = () => sort(false);
+  $('sortDate').onclick = () => sort(true);
+  sort(false);
 }
 function showResults() {
   const play = {

@@ -24,7 +24,7 @@
       <div class="art-frame"><img id="songArt" alt="Selected beatmap artwork"><button id="songCoverEdit" class="art-edit metadata-edit" aria-label="Edit song cover" title="Edit song cover"><i data-i="pencil"></i></button><span class="key-mode"><i data-i="columns"></i>4K</span></div>
       <div class="song-credits"><span id="selectArtist"></span><div class="editable-title"><h1 id="selectTitle"></h1><button id="songTitleEdit" class="metadata-edit" title="Edit song title" aria-label="Edit song title"><i data-i="pencil"></i></button></div><p><b id="selectVersion" title="Base 4K star rating"></b><span id="selectMapper"></span></p></div>
       <div class="map-stats"><span><i data-i="pulse"></i><b id="selectTempo"></b></span><span><i data-i="clock"></i><b id="selectLength"></b></span><span><i data-i="noteCount"></i><b id="selectNotes"></b></span></div>
-      <button id="songScores" type="button" aria-haspopup="dialog" title="View previous plays">
+      <button id="songScores" disabled type="button" aria-haspopup="dialog" title="View previous plays">
         <span class="best-heading"><strong>Personal bests</strong><span><span id="playCount"></span> <span aria-hidden="true">›</span></span></span>
         <span class="best-metrics">
           <span><small>Score</small><b id="bestScore">—</b></span>
@@ -120,7 +120,7 @@
   <button id="dockExport" title="Export beatmap (⌘S)" aria-label="Export beatmap"><i data-i="exportSong"></i></button>
   <button id="dockSettings" title="Settings (⌘,)" aria-label="Settings"><i data-i="mix"></i></button>
 </nav>
-<dialog id="dialog" aria-labelledby="dialogTitle"><div class="dialoghead"><h2 id="dialogTitle"></h2><button class="iconBtn" id="closeDialog" aria-label="Close dialog"><i data-i="close"></i></button></div><div id="dialogBody"></div></dialog>
+<dialog id="dialog" aria-labelledby="dialogTitle"><div class="dialoghead"><h2 id="dialogTitle"></h2><div id="scoreSort" role="group" aria-label="Sort local scores"><button id="sortScore" type="button">Score</button><button id="sortDate" type="button">Date completed</button></div><button class="iconBtn" id="closeDialog" aria-label="Close dialog"><i data-i="close"></i></button></div><div id="dialogBody"></div></dialog>
 <input hidden id="audioInput" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a"><div id="toast" role="status"></div><input hidden multiple id="fileInput" type="file" accept=".mp3,.wav,.ogg,.m4a,.osu,.osz,audio/*">
 <script src="./lib/jszip.min.js"></script><script type="module" src="./app.js"></script>
 </body></html>

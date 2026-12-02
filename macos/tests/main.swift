@@ -153,13 +153,24 @@ import UniformTypeIdentifiers
             """)
         try await waitFor("document.querySelector('#newTitle')?.value==='Tidal Glass'")
         _ = try await evaluate("""
-            document.querySelector('#newTitle').value='Tidal Glass <Reprise>';document.querySelector('#saveTitle').click();return true;
+            document.querySelector('#newTitle').value='Tidal Glass <Reprise> — Reflections on the Far Side of the Midnight Sea';document.querySelector('#saveTitle').click();return true;
             """)
-        try await waitFor("!document.querySelector('#dialog').open && document.querySelector('#selectTitle').textContent==='Tidal Glass <Reprise>'")
+        try await waitFor("!document.querySelector('#dialog').open && document.querySelector('#selectTitle').textContent==='Tidal Glass <Reprise> — Reflections on the Far Side of the Midnight Sea'")
         _ = try await evaluate("""
+            const heading=document.querySelector('#selectTitle'), pencil=document.querySelector('#songTitleEdit');
+            await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+            if(!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                for(const el of [heading,document.querySelector('.song-row strong')]){
+                    if(!el.classList.contains('scrolling-title') || !el.firstElementChild.getAnimations().length ||
+                       el.firstElementChild.dataset.repeat!==el.textContent) throw Error('Long title did not cycle');
+                }
+            }
+            const titleRect=heading.getBoundingClientRect(), editRect=pencil.getBoundingClientRect();
+            if(titleRect.right>editRect.left || Math.abs((titleRect.top+titleRect.bottom-editRect.top-editRect.bottom)/2)>5)
+                throw Error('Title overlaps or misaligns the edit button');
             const {restore}=await import('./storage.js');
             if((await restore()).chart.p.libraryKey!=='violet-horizon' || document.querySelector('#songSearch').value!=='tidal' ||
-                document.querySelector('.song-row strong').textContent!=='Tidal Glass <Reprise>') throw Error('Library rename changed the active chart or filter');
+                document.querySelector('.song-row strong').textContent!=='Tidal Glass <Reprise> — Reflections on the Far Side of the Midnight Sea') throw Error('Library rename changed the active chart or filter');
             document.querySelector('#songCoverEdit').click();return true;
             """)
         try await waitFor("!!document.querySelector('#adjustCover') && !document.querySelector('#adjustCover').hidden")
@@ -173,7 +184,7 @@ import UniformTypeIdentifiers
                 throw Error('Library artwork did not refresh throughout song selection');
             document.querySelector('#songEdit').click(); return true;
             """)
-        try await waitFor("!document.body.classList.contains('selecting') && document.querySelector('#trackTitle').textContent==='Tidal Glass <Reprise>' && !document.body.classList.contains('practice')")
+        try await waitFor("!document.body.classList.contains('selecting') && document.querySelector('#trackTitle').textContent==='Tidal Glass <Reprise> — Reflections on the Far Side of the Midnight Sea' && !document.body.classList.contains('practice')")
         _ = try await evaluate("""
             document.querySelector('#editorTitleEdit').click();document.querySelector('#newTitle').value='Tidal Glass';
             document.querySelector('#saveTitle').click();return true;
@@ -437,6 +448,7 @@ import UniformTypeIdentifiers
         try await waitFor("document.querySelector('#resultSongs') && document.querySelector('#dialog').open")
         _ = try await evaluate("if(document.querySelector('#finalGrade').textContent!=='D') throw Error('Incorrect final grade');window.expectedScore=document.querySelector('#hudScore').textContent;document.querySelector('#resultSongs').click();return true")
         try await waitFor("document.body.classList.contains('selecting')")
+        try await waitFor("!document.querySelector('#songScores').disabled")
         _ = try await evaluate("document.querySelector('#songScores').click();return true")
         try await waitFor("!!document.querySelector('.local-play[open] .resultsGrid')")
         _ = try await evaluate("""
@@ -449,6 +461,7 @@ import UniformTypeIdentifiers
         _ = try await evaluate("window.beforeScoreReload=true;return true")
         player.web.reload()
         try await waitFor("!window.beforeScoreReload && document.body.classList.contains('selecting') && document.querySelector('#selectTitle').textContent==='Offline check'")
+        try await waitFor("!document.querySelector('#songScores').disabled")
         _ = try await evaluate("document.querySelector('#songScores').click();return true")
         try await waitFor("document.querySelectorAll('.local-play').length===1")
         _ = try await evaluate("""
@@ -456,14 +469,13 @@ import UniformTypeIdentifiers
             document.querySelector('.song-row[data-key="afterburn"]').click();
             document.querySelector('#songScores').click();return true;
             """)
-        try await waitFor("document.querySelector('#scoreList')?.textContent.includes('No completed plays')")
+        try await waitFor("document.querySelector('#playCount').textContent==='No plays yet' && document.querySelector('#songScores').disabled && !document.querySelector('#dialog').open")
         _ = try await evaluate("""
             if(document.querySelector('#playCount').textContent!=='No plays yet' ||
                document.querySelector('#bestScore').textContent!=='—') throw Error('Unplayed beatmap shows a record');
-            document.querySelector('#closeDialog').click();
             const {savePlay}=await import('./storage.js');
             const base={songKey:'violet-horizon',difficulty:'4K',rate:1,mirror:false,start:0,counts:{}};
-            for (const [i,score,accuracy,maxCombo] of [[1,900000,95,110],[2,875000,98.25,130],[3,880000,null,167]])
+            for (const [i,score,accuracy,maxCombo] of [[1,900000,95,110],[2,900000,98.25,130],[3,880000,null,167]])
                 await savePlay({...base,id:'test-play-'+i,playedAt:i*1000,score,accuracy,maxCombo});
             for(const key of ['violet-horizon','afterburn','violet-horizon'])
                 document.querySelector('.song-row[data-key="'+key+'"]').click();
@@ -476,18 +488,20 @@ import UniformTypeIdentifiers
                value('bestCombo')!=='167×') throw Error('Personal bests do not use each independent maximum');
             document.querySelector('#songScores').click();return true;
             """)
-        try await waitFor("document.querySelector('#playPosition')?.textContent==='1 / 3'")
+        try await waitFor("document.querySelector('#sortScore').getAttribute('aria-pressed')==='true' && document.querySelectorAll('.local-play').length===3")
+        try await snapshot("ranked-scores")
         _ = try await evaluate("""
-            const click=id=>document.getElementById(id).click();
-            const check=(index,combo)=>{
-                const rows=[...document.querySelectorAll('.local-play')];
-                if(rows.filter(row=>row.open).length!==1 || !rows[index].open || !rows[index].textContent.includes('Max combo '+combo+'×'))
-                    throw Error('Wrong play details');
-            };
-            check(0,167);click('olderPlay');check(1,130);click('olderPlay');check(2,110);
-            if(!document.querySelector('#olderPlay').disabled) throw Error('Oldest boundary missing');
-            click('newerPlay');check(1,130);document.querySelector('.local-play summary').click();check(0,167);
-            if(!document.querySelector('#newerPlay').disabled) throw Error('Newest boundary missing');
+            const rows=()=>[...document.querySelectorAll('.local-play')];
+            const combos=()=>rows().map(row=>row.querySelector('p').textContent.match(/Max combo (\\d+)/)[1]).join(',');
+            if(combos()!=='130,110,167')throw Error('Score ranking or tied-score grade order incorrect');
+            rows()[1].querySelector('summary').click();
+            document.querySelector('#sortDate').click();
+            if(combos()!=='167,130,110' || !rows()[2].open || rows()[2].querySelector('.play-rank').textContent!=='#2')
+                throw Error('Date sort lost order, rank or expanded details');
+            if(rows().some(row=>getComputedStyle(row.querySelector('time')).textAlign!=='right'))
+                throw Error('Completion time should be right aligned');
+            document.querySelector('#sortScore').click();
+            if(combos()!=='130,110,167' || !rows()[1].open)throw Error('Score sort did not restore ranking');
             document.querySelector('#closeDialog').click();return true;
             """)
         try await snapshot("song-personal-bests")

@@ -63,16 +63,17 @@ body.mapping .import-play,body:not(.mapping) .import-edit {display:none}
   position:relative;isolation:isolate;flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;
   padding:clamp(22px,4.5vh,54px) 0 clamp(18px,4vh,44px) var(--side);color:#fcf9ff;background:#16121f;
 }
-.select-columns {flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:clamp(10px,2.5vw,58px)}
-#songHero {min-height:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;padding-bottom:6px}
+.select-columns {flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,.96fr) minmax(0,1.04fr);gap:clamp(10px,2.5vw,58px)}
+#songHero {min-width:0;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding-bottom:6px}
 .art-frame {position:relative;flex:none;width:min(100%,clamp(84px,31vh,360px));aspect-ratio:1;overflow:hidden;border-radius:4px;background:#24202c;box-shadow:0 15px 50px #07031159}
 #songArt {width:100%;height:100%;object-fit:cover}
 .key-mode {position:absolute;bottom:8px;left:8px;display:flex;align-items:center;gap:5px;padding:3px 8px;color:#fff;background:#16141ebf;border-radius:100px;font:650 11px var(--mono)}
 .key-mode i svg {width:14px}
-.song-credits {margin-top:clamp(9px,2.2vh,23px);max-width:100%;text-shadow:0 2px 10px #120f1b4d}
+.song-credits {width:100%;text-align:center;margin-top:clamp(9px,2.2vh,23px);max-width:100%;text-shadow:0 2px 10px #120f1b4d}
 #selectArtist {font-size:14px;color:#eadce8;font-weight:550}
 #selectTitle {font-family:"Orbitron digits","Figtree",var(--ui);font-weight:760;font-size:clamp(29px,4.65vw,76px);line-height:1.02;letter-spacing:-.055em;margin:3px 0 9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.song-credits p {display:flex;gap:11px;align-items:center;font-size:12px;color:#dfd4e1;flex-wrap:wrap}
+#selectTitle.song-title,#trackTitle.song-title,.song-row-copy strong.song-title {text-overflow:clip;white-space:nowrap}
+.song-credits p {display:flex;justify-content:center;gap:11px;align-items:center;font-size:12px;color:#dfd4e1;flex-wrap:wrap}
 #selectVersion {color:#ffe39b;font:700 13px var(--mono)}
 .map-stats,.map-stats span,.launch-actions {display:flex;align-items:center}
 .map-stats {gap:14px;margin:13px 0 20px;flex-wrap:wrap}
@@ -95,15 +96,15 @@ body.mapping .import-play,body:not(.mapping) .import-edit {display:none}
   --inset:var(--overhang);
   position:relative;flex:none;display:flex;justify-content:flex-start;align-items:center;
   margin-left:var(--inset);width:calc(100% - var(--inset));height:clamp(57px,9.6vh,94px);
-  padding:0 clamp(14px,3vw,56px) 0 0;gap:clamp(10px,1.4vw,24px);border:0;border-radius:7px 0 0 7px;
+  padding:0 clamp(10px,1.6vw,26px) 0 0;gap:clamp(6px,1vw,16px);border:0;border-radius:7px 0 0 7px;
   overflow:hidden;text-align:left;background:linear-gradient(100deg,#302a3be8,#292633d9);color:#f9f6fc;
   transition:margin-left 170ms ease-out,width 170ms ease-out,background-color 130ms;
 }
 .song-row:hover:not([aria-pressed="true"]) {--inset:calc(var(--overhang) * .77);background:#44384be8}
 .song-row[aria-pressed="true"],.song-row.selected-row {--inset:0px;background:linear-gradient(115deg,#ffe1eb,#ecc9e0 75%,#dcbfdb);color:#271f30}
 .song-row:focus-visible {outline-offset:-3px;outline:2px solid #fff}
-.song-row :is(img,.crop-thumb) {align-self:stretch;height:100%;width:clamp(56px,8vw,115px);object-fit:cover;flex:none;mask-image:linear-gradient(95deg,#000 78%,transparent)}
-.song-row-copy {display:grid;flex:1;min-width:0;gap:2px}
+.song-row :is(img,.crop-thumb) {align-self:stretch;height:100%;width:clamp(54px,7vw,100px);object-fit:cover;flex:none;mask-image:linear-gradient(95deg,#000 78%,transparent)}
+.song-row-copy {display:grid;grid-template-columns:minmax(0,1fr);flex:1;min-width:0;gap:2px}
 .song-row-copy strong,.song-row-copy small {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .song-row-copy strong {font-size:clamp(16px,2vw,30px);line-height:1.1;letter-spacing:0}
 .song-row-copy small {font-size:12px;color:#d1c6d8}
@@ -119,7 +120,7 @@ body.mapping .import-play,body:not(.mapping) .import-edit {display:none}
   #songSelect {padding-block:15px}
   .art-frame {width:min(100%,22vh)}
   .map-stats {margin:7px 0 10px}
-  .song-credits {margin-top:7px}
+  .song-credits {width:100%;text-align:center;margin-top:7px}
   .launch-actions button {height:32px}
   #gameDock {height:46px;min-height:46px}
 }
@@ -132,26 +133,37 @@ button.tool,button.iconBtn {border:0;border-radius:50%}
 #songScores {display:grid;gap:6px;width:min(100%,340px);padding:0;margin:0 0 17px;text-align:left;justify-content:stretch;color:#f8eff8}
 .best-heading {display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:13px}
 .best-heading>span {color:#f4bad7;font-size:12px}
-#songScores:hover .best-heading>span {text-decoration:underline}
+#songScores:enabled:hover .best-heading>span {text-decoration:underline}
 .best-metrics {display:grid;grid-template-columns:1.25fr 1fr .85fr;gap:8px}
 .best-metrics small,.best-metrics b {display:block}
 .best-metrics small {font-size:11px;font-weight:500;color:#dfcedd}
 .best-metrics b {font:600 clamp(13px,1.5vw,20px)/1.4 var(--mono)}
-.play-history-nav {display:flex;align-items:center;justify-content:space-between;font-size:13px;margin:6px 0}
-.play-history-nav button {padding:6px;color:#f4bad7}
-.play-history-nav button:disabled {opacity:.4}
+#songScores:disabled {opacity:1;cursor:default}
+#songScores:disabled .best-heading>span {color:var(--muted)}
+#songScores:disabled .best-heading [aria-hidden] {display:none}
 @media(max-height:600px) {
   #songHero {overflow-y:auto;justify-content:safe center}
   #songHero>* {flex-shrink:0}
   #songScores {margin-bottom:9px;gap:2px}
 }
-.score-map {font-weight:650}
-.local-play {padding:10px 0;border-top:1px solid var(--line)}
-.local-play summary {cursor:pointer;font:14px var(--mono)}
-.local-play summary time {color:var(--muted)}
-.local-play summary b,.local-play summary span {margin-inline-start:10px}
+dialog:has(#scoreList) {width:min(570px,94vw)}
+dialog:has(#scoreList) .dialoghead {padding:4px 12px;height:auto;min-height:0}
+dialog:has(#scoreList) #dialogTitle {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+dialog:has(#scoreList) #scoreSort {display:flex;gap:4px}
+#scoreSort button {padding:5px 10px;font:600 13px var(--ui);color:var(--muted);border-radius:5px}
+#scoreSort button[aria-pressed="true"] {color:#ffd6e9;background:#ed91b820}
+dialog:has(#scoreList) #dialogBody {padding:0 14px}
+.local-play {padding:9px 0;border-bottom:1px solid var(--line)}
+.local-play:last-child {border:0}
+.local-play summary {display:grid;grid-template-columns:3.4ch auto auto minmax(0,1fr);align-items:baseline;gap:9px;cursor:pointer;font:14px var(--mono);list-style:none}
+.local-play summary::-webkit-details-marker {display:none}
+.play-rank {font-size:11px;color:var(--muted)}
+.local-play summary time {text-align:right;color:var(--muted);font:12px var(--ui);font-variant-numeric:tabular-nums}
 .local-play p {font-size:13px;margin:9px 0;color:var(--muted)}
-#scoreList {max-height:55vh;overflow:auto}
+#scoreList {max-height:62vh;overflow:auto}
+@media(prefers-reduced-motion:reduce) {
+  .song-row:has(.song-title) {height:auto;min-height:clamp(57px,9.6vh,94px)}
+}
 
 /* Keep the canvas and judgement line in the same window coordinates in both modes.
    Editor panels occupy the empty space on either side of the four lanes. */
@@ -177,3 +189,5 @@ body.mapping:not(.selecting) #gameDock {position:absolute;bottom:68px;left:var(-
 body.mapping:not(.selecting) #gameDock .dock-space {display:none}
 body.mapping:not(.selecting) #gameDock button {padding:0 6px}
 @media(max-height:540px){.mapping .transport{height:30px}}
+
+.mapping .track {width:min(33vw,440px)}

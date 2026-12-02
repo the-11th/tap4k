@@ -1,3 +1,4 @@
+import {setSongTitle, releaseSongTitle} from './song-title.js';
 import {fmt} from './core.js';
 import {bundledSongs} from './songs.js';
 
@@ -80,6 +81,7 @@ export class SongSelect {
       [song.title, song.artist, song.version, song.creator].join(' ').toLowerCase().includes(query));
     const selected = this.filtered.some(song => song.key === this.selected) ? this.selected : this.filtered[0]?.key;
     $('songCount').textContent = this.filtered.length + (this.filtered.length === 1 ? ' beatmap' : ' beatmaps');
+    for (const row of this.rows.values()) releaseSongTitle(row.querySelector('strong'));
     this.rows.clear();
     $('songList').replaceChildren(...this.filtered.map(song => {
       const button = document.createElement('button');
@@ -89,7 +91,7 @@ export class SongSelect {
       button.setAttribute('aria-pressed','false');
       button.innerHTML = '<img alt=""><span class="song-row-copy"><strong></strong><small></small></span><span class="song-diff" title="Base 4K star rating"></span>';
       button.querySelector('img').src = song.artwork;
-      button.querySelector('strong').textContent = song.title;
+      setSongTitle(button.querySelector('strong'),song.title);
       button.querySelector('small').textContent = song.artist;
       button.querySelector('.song-diff').textContent = starLabel(song);
       button.onclick = () => this.select(song.key);
@@ -108,11 +110,13 @@ export class SongSelect {
     this.rows.get(key)?.setAttribute('aria-pressed','true');
     const song = this.filtered.find(entry => entry.key === key);
     $('songHero').hidden = !song;
+    $('songScores').disabled = true;
+    this.completedPlays = [];
     if (!song) return;
     this.showBests(key);
     $('songArt').src = song.artwork;
     $('selectBackdrop').src = song.artwork;
-    $('selectTitle').textContent = song.title;
+    setSongTitle($('selectTitle'),song.title);
     $('selectArtist').textContent = song.artist;
     $('selectVersion').textContent = starLabel(song);
     $('selectMapper').textContent = 'Mapped by ' + song.creator;
@@ -130,6 +134,8 @@ export class SongSelect {
     try {
       const plays = await request;
       if (!this.visible || key !== this.selected || request !== this.selectedPlays) return;
+      this.completedPlays = plays;
+      $('songScores').disabled = !plays.length;
       $('playCount').textContent = plays.length ? plays.length + (plays.length === 1 ? ' play' : ' plays') : 'No plays yet';
       let score = null, accuracy = null, combo = null;
       for (const play of plays) {
