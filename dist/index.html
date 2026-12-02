@@ -61,6 +61,7 @@
         </div>
       </div>
       <div class="stage"><canvas id="grid" tabindex="0" aria-label="Four-key playfield"></canvas>
+        <button type="button" id="skipIntro" hidden>Skip intro <kbd>Space</kbd></button>
         <div id="hud" class="hud" hidden><strong id="hudScore">0000000</strong><span id="hudAccuracy">100.00%</span></div>
         <div class="judgement"><div id="feedback"></div><div id="combo"></div></div>
         <div class="keyrow" id="keyrow"></div>
@@ -89,7 +90,7 @@
       <section class="panel inspector">
         <div class="panelhead"><h2>Timing</h2><button id="timingMore" class="textIcon" title="Edit timing points" aria-label="Edit timing points"><i data-i="sliders"></i></button></div>
         <div class="inspectBody">
-          <div class="timing-actions"><button id="editorImportAudio" type="button"><i data-i="audio"></i>Import MP3</button><button id="editorCover" type="button" hidden>Cover art</button><button id="editorDetect" type="button">Detect BPM</button></div>
+          <div class="timing-actions"><button id="editorImportAudio" type="button"><i data-i="audio"></i>Import MP3</button><button id="editorCover" type="button" hidden>Cover art</button><button id="editorTrim" type="button" hidden>Trim audio</button><button id="editorDetect" type="button">Detect BPM</button></div>
           <div class="pair"><label>Tempo<div class="numberbox"><input id="bpm" type="number" step=".01" min="15" max="999" value="128"><small>BPM</small></div></label>
             <label>Beatmap offset<div class="numberbox"><input id="offset" type="number" step="1" value="0"><small>ms</small></div></label></div>
           <div class="fieldHeading">Timing points</div><div id="pointNav" aria-label="Seek to timing point"></div>

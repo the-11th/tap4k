@@ -486,6 +486,58 @@ import UniformTypeIdentifiers
             if(!media.coverEdit.framing.full) throw Error('Cancelled adjustments changed the saved cover');
             return true;
             """)
+        _ = try await evaluate("""
+            document.querySelector('#editorTrim').click();
+            const start=document.querySelector('#trimStart'), end=document.querySelector('#trimEnd');
+            end.value='2';start.value='3';start.dispatchEvent(new Event('input'));
+            if(!document.querySelector('#applyTrim').disabled) throw Error('Inverted trim accepted');
+            end.value='14';end.dispatchEvent(new Event('input'));
+            if(document.querySelector('#trimDuration').textContent.trim()!=='Selection  00:11.000') throw Error('Trim length incorrect');
+            document.querySelector('#previewTrim').click();return true;
+            """)
+        try await waitFor("document.querySelector('#previewTrim')?.textContent==='Stop preview'")
+        try await snapshot("mp3-trim")
+        _ = try await evaluate("document.querySelector('#applyTrim').click();return true")
+        try await waitFor("!document.querySelector('#dialog').open")
+        _ = try await evaluate("""
+            const {restore,listSongs}=await import('./storage.js');
+            const {chart,media}=await restore();
+            const songs=(await listSongs()).filter(s=>s.title==='Tagged song');
+            if(songs.length!==2 || chart.p.version!=='4K (trimmed)' || Math.abs(songs.find(s=>s.key===chart.p.libraryKey).duration-11000)>1)
+                throw Error('Trimmed copy missing or wrong length');
+            const {packageMap}=await import('./io.js');
+            const zip=await JSZip.loadAsync(await packageMap(chart.p,media));
+            if(!zip.file('trimmed-track.wav') || (await zip.file('trimmed-track.wav').async('uint8array')).length!==media.blob.size)
+                throw Error('Trimmed audio missing from exported beatmap');
+            const {serialize}=await import('./core.js');
+            const p={...chart.p,title:'Intro check',notes:[{lane:0,t:8000,end:8500}]};
+            const dt=new DataTransfer();
+            dt.items.add(new File([serialize(p)],'Intro.osu'));
+            dt.items.add(new File([media.blob],p.audioName,{type:'audio/wav'}));
+            const input=document.querySelector('#fileInput'); input.files=dt.files; input.dispatchEvent(new Event('change'));
+            return true;
+            """)
+        try await waitFor("document.querySelector('#trackTitle').textContent==='Intro check'")
+        player.command("dockSongs")
+        try await waitFor("document.body.classList.contains('selecting')")
+        _ = try await evaluate("document.querySelector('#dockPlay').click();document.querySelector('#songPlay').click();return true")
+        try await waitFor("!document.querySelector('#skipIntro').hidden")
+        _ = try await evaluate("""
+            window.dispatchEvent(new KeyboardEvent('keydown',{code:'Space',bubbles:true}));
+            if(!document.querySelector('#skipIntro').hidden || document.querySelector('#preciseTime').textContent!=='00:06.000' ||
+               document.querySelector('#pauseScreen').open) throw Error('Intro skip did not land on the first approach');
+            const {StudioAudio}=await import('./audio.js'), previous=StudioAudio.prototype.now;
+            try {
+                StudioAudio.prototype.now=()=>8000;
+                window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyD',bubbles:true}));
+                StudioAudio.prototype.now=()=>8500;
+                window.dispatchEvent(new KeyboardEvent('keyup',{code:'KeyD',bubbles:true}));
+                StudioAudio.prototype.now=()=>14000; window.tap4kDisplayFrame();
+            } finally {StudioAudio.prototype.now=previous}
+            if(document.querySelector('#finalGrade')?.textContent!=='SS') throw Error('Skipping changed long-note scoring');
+            return true;
+            """)
+        print("Verified MP3 trim, preview, copy, export, intro skip and full-grade scoring.")
         print("Verified embedded front-cover selection, framing, previews, PNG persistence and export.")
         print("Verified song search, bundled charts, library persistence, in-game controls, exclusive Play and Edit modes, pause/resume/retry, bundled demo, MP3 analysis, DFJK tap and hold recording, native file export, autosave, calibration preference and gameplay.")
     }

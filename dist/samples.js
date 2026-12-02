@@ -47,25 +47,30 @@ export async function loadMediaAssets(media, p, ctx) {
   return {samples, cover};
 }
 export function waveFile(buffer) {
-  const data = buffer.getChannelData(0), ab = new ArrayBuffer(44 + data.length * 2),
+  const channels = Array.from({length:buffer.numberOfChannels}, (_, i) => buffer.getChannelData(i));
+  const stride = channels.length * 2, byteLength = buffer.length * stride;
+  const ab = new ArrayBuffer(44 + byteLength),
         v = new DataView(ab);
   function tag(at, text) {
     [...text].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)))
   }
   tag(0, 'RIFF');
-  v.setUint32(4, 36 + data.length * 2, true);
+  v.setUint32(4, 36 + byteLength, true);
   tag(8, 'WAVE');
   tag(12, 'fmt ');
   v.setUint32(16, 16, true);
   v.setUint16(20, 1, true);
-  v.setUint16(22, 1, true);
+  v.setUint16(22, channels.length, true);
   v.setUint32(24, buffer.sampleRate, true);
-  v.setUint32(28, buffer.sampleRate * 2, true);
-  v.setUint16(32, 2, true);
+  v.setUint32(28, buffer.sampleRate * stride, true);
+  v.setUint16(32, stride, true);
   v.setUint16(34, 16, true);
   tag(36, 'data');
-  v.setUint32(40, data.length * 2, true);
-  data.forEach(
-      (x, i) => v.setInt16(44 + 2 * i, Math.round(Math.min(1, Math.max(-1, x)) * 32767), true));
+  v.setUint32(40, byteLength, true);
+  for (let ch = 0; ch < channels.length; ch++) {
+    const data = channels[ch];
+    for (let i = 0; i < data.length; i++)
+      v.setInt16(44 + stride * i + ch * 2, Math.round(Math.min(1, Math.max(-1, data[i])) * 32767), true);
+  }
   return ab;
 }

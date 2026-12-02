@@ -3,6 +3,7 @@ import {loadMediaAssets, sampleNames, waveFile} from './samples.js';
 import {icons} from './icons.js';
 import {coverTitles, coverPath, coverFilename, readCoverImage} from './covers.js';
 import {decodeCover, editCoverCrop} from './cover-crop.js';
+import {openAudioTrim, cutAudio, trimProject} from './audio-trim.js';
 import {embeddedMp3Cover} from './mp3-cover.js';
 import {HitErrorMeter} from './meter.js';
 import {FrameClock} from './frame-clock.js';
@@ -190,6 +191,7 @@ function refresh() {
   $('errorMeter').hidden = !practice || !prefs.showErrorMeter;
   document.body.classList.toggle('keep-meter-space', prefs.showErrorMeter);
   $('editorCover').hidden = !media || !!media.archive || !!media.chartPath || bundledSongs.has(s.p.libraryKey);
+  $('editorTrim').hidden = $('editorCover').hidden;
   $('toolset').hidden = practice;
   $('record').hidden = practice;
   $('metro').hidden = practice;
@@ -340,10 +342,33 @@ function initRun(start) {
     lanes,
     missWindow: hitWindows(s.p.od)[5],
     total: lanes.flat().reduce((sum, n) => sum + (n.end == null ? 1 : 2), 0),
+    introEnd: start === 0 ? introSkipTime(lanes, prefs.rate, prefs.speed, s.duration) : 0,
     index: [0, 0, 0, 0],
     holds: new Map()
   };
 }
+function introSkipTime(lanes, rate, speed, duration) {
+  const first = Math.min(...lanes.map(notes => notes[0]?.t ?? Infinity));
+  if (first >= duration) return 0;
+  const target = first - Math.max(2000, 1350 / speed) * rate;
+  return target >= 2000 * rate ? target : 0;
+}
+function canSkipIntro(time) {
+  return s.running === 'practice' && run?.introEnd > 0 && time < run.introEnd - 250 * prefs.rate;
+}
+function skipIntro() {
+  if (!canSkipIntro(chartClock())) return;
+  const target = run.introEnd;
+  sound.start(buffer, target, prefs.rate);
+  s.pos = target;
+  run.introEnd = 0;
+  leadStart = null;
+  $('feedback').textContent = '';
+  $('skipIntro').hidden = true;
+  timeUI(target);
+  dirty = true;
+}
+$('skipIntro').onclick = skipIntro;
 function judge(g, error) {
   if (Number.isFinite(error)) meter.add(error);
   score.count++;
@@ -487,6 +512,7 @@ function pause(save = true) {
     for (const l of [...s.pressed.keys()]) release(l, clamp(chartClock(), 0, s.duration), true);
   s.pos = t;
   s.running = '';
+  $('skipIntro').hidden = true;
   sound.stop();
   suspendedPractice = was === 'practice';
   s.pressed.clear();
@@ -702,6 +728,8 @@ function loop(frameTime) {
   if (library?.visible) return;
   const chart = chartClock();
   let t = clamp(chart, 0, s.duration);
+  const hideSkip = !canSkipIntro(chart);
+  if ($('skipIntro').hidden !== hideSkip) $('skipIntro').hidden = hideSkip;
   if (s.running) scheduleBacking();
   if (s.running && leadStart) {
     const remaining = leadStart.pos - chart;
@@ -1081,7 +1109,7 @@ $('settings').onclick = () => { if (!pauseScreen.open && s.running !== 'practice
 $('shortcuts').onclick = () => modal(
     'Controls',
     s.mode === 'practice' ?
-        '<ul><li><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Hit notes at the judgement line. Release long notes at the tail.</li><li><kbd>Space</kbd> Play or pause.</li><li><kbd>Esc</kbd> Pause.</li><li><kbd>R</kbd> Retry from the start.</li></ul>' :
+        '<ul><li><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Hit notes at the judgement line. Release long notes at the tail.</li><li><kbd>Space</kbd> Skip an available intro, or play / pause.</li><li><kbd>Esc</kbd> Pause.</li><li><kbd>R</kbd> Retry from the start.</li></ul>' :
         '<ul><li><kbd>Space</kbd> Play or pause from the cursor.</li><li><kbd>R</kbd> Start or stop recording.</li><li><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Press for taps and hold for long notes (LNs).</li><li><kbd>V</kbd> Select. Drag a note to move it or drag its far end to resize a hold. Double-click a note for exact times and hitsounds.</li><li><kbd>B</kbd> Draw. Click the grid for a tap or drag for a hold.</li><li><kbd>E</kbd> Erase. <kbd>Delete</kbd> removes the selection.</li><li>Scroll the playfield or use the arrow keys to move by half a beat. Hold Shift for four beats.</li><li><kbd>⌘/Ctrl Z</kbd> Undo. Add Shift to redo.</li><li>Click or drag the waveform to seek.</li></ul>');
 grid.ondblclick = e => {
   if (s.running || s.mode !== 'edit' || s.tool !== 'select') return;
@@ -1334,6 +1362,26 @@ function chooseSongCover() {
     } catch (error) { if (picked(request)) showError(error) }
   };
 }
+$('editorTrim').onclick = () => {
+  if (busy || !buffer || s.mode !== 'edit' || $('editorTrim').hidden) return;
+  openAudioTrim({modal, buffer, peaks:s.peaks, mixer:audio(), onSave:async (start,end) => {
+    if (busy) return;
+    busy = true;
+    const project = s.p;
+    try {
+      await saveCurrentSong();
+      if (!dialog.open || !$('trimWave') || project !== s.p) return;
+      const cut = cutAudio(audio().ctx, buffer, start, end);
+      const p = trimProject(project, start, end), m = {...media, blob:cut.blob};
+      const peaks = waveformPeaks(cut.buffer);
+      const summary = songSummary(p.libraryKey, p, cut.buffer.duration*1000, m.artwork);
+      await persist({version:1, p, pos:0, mode:'edit', peaks}, m, summary);
+      dialog.close();
+      setProject(p, m, cut.buffer, peaks, 0);
+      msg('Trimmed beatmap saved.');
+    } finally { busy = false; }
+  }});
+};
 $('editorCover').onclick = chooseSongCover;
 async function doImport(files) {
   if (!files.length || busy || pauseScreen.open || s.running === 'practice') return;
@@ -1556,7 +1604,8 @@ window.addEventListener('keydown', e => {
   }
   if (e.code === 'Space') {
     e.preventDefault();
-    $('play').click()
+    if (!$('skipIntro').hidden || canSkipIntro(chartClock())) skipIntro();
+    else $('play').click()
   } else if (e.code === 'KeyR' && s.mode === 'edit') {
     e.preventDefault();
     start('record')
