@@ -59,6 +59,7 @@ try {
   const saved = JSON.parse(localStorage.getItem(preferenceKey) || '{}');
   Object.assign(prefs, saved, {universalOffset: savedOffset(saved)});
   prefs.spacingTolerance = saved.spacingTolerance ?? saved.alignmentTolerance ?? defaults.spacingTolerance;
+  if (prefs.suggestAlign && prefs.suggestSpacing) prefs.suggestSpacing = false;
   if (!saved.hitsoundKitVersion && saved.kit === 'Porcelain') prefs.kit = 'WhiteCat';
   delete prefs.calibration;
 } catch {
@@ -649,6 +650,7 @@ function openPauseMenu() {
                    clamp(s.pos / s.duration, 0, 1));
 }
 function seek(t) {
+  clearSuggestionCursor();
   clearProposal();
   pause(false);
   s.pos = clamp(t, 0, s.duration);
@@ -864,9 +866,36 @@ function applyProposal(plan) {
   s.p.notes = s.p.notes.map(n => moves.get(n.id) ?? n);
   commit(before);
 }
+let suggestionCursor = null;
+function clearSuggestionCursor() {
+  suggestionCursor?.row.removeAttribute('aria-current');
+  suggestionCursor = null;
+}
+function suggestionNavigationActive() {
+  return s.mode === 'edit' && !s.running && (prefs.suggestAlign || prefs.suggestSpacing);
+}
+function jumpToSuggestion(forward) {
+  const list = $(prefs.suggestAlign ? 'suggestionList' : 'spacingList');
+  const rows = list.children;
+  if (!rows.length) { msg('No suggestions at this tolerance.'); return; }
+  const current = suggestionCursor && s.pos === suggestionCursor.position;
+  const time = current ? suggestionCursor.time : s.pos;
+  // Include the playhead on the first jump. Subsequent jumps use the group time
+  // because the viewport starts slightly earlier to leave the notes visible.
+  const includeEqualInPrefix = forward ? !!current : !current;
+  const index = partitionPoint(rows, row => {
+    const t = Number(row.dataset.time);
+    return t < time || (includeEqualInPrefix && t === time);
+  });
+  const destination = forward ? index : index-1;
+  const row = rows[(destination+rows.length)%rows.length];
+  row.firstElementChild.click();
+  row.scrollIntoView({block:'nearest',inline:'nearest'});
+}
 function suggestionRow(plan, label, action) {
   const row = document.createElement('div'), preview = document.createElement('button');
   const apply = document.createElement('button');
+  row.dataset.time = plan.time;
   row.className = plan.spacing ? 'suggested-run' : 'suggested-chord';
   preview.textContent = label;
   preview.title = 'Show notes on the chart';
@@ -878,6 +907,8 @@ function suggestionRow(plan, label, action) {
     seek(plan.time-Math.min(400,section(plan.time,s.p.points).beat/2));
     syncSectionRange();
     chooseTool('select');
+    suggestionCursor = {row,time:plan.time,position:s.pos};
+    row.setAttribute('aria-current','true');
   }
   preview.onclick = () => { selectGroup(); previewProposal(plan,true); };
   apply.onclick = () => { selectGroup(); applyProposal(plan); };
@@ -888,6 +919,7 @@ function suggestionRow(plan, label, action) {
   return row;
 }
 function clearSection() {
+  clearSuggestionCursor();
   s.sectionIds.clear();
   s.sectionRange = rangeGesture = null;
   sectionAction = null;
@@ -970,7 +1002,9 @@ for (const setting of ['alignmentTolerance','spacingTolerance']) {
   input.onblur = () => { input.value = prefs[setting]; };
 }
 for (const key of ['suggestAlign','suggestSpacing']) $(key).onclick = () => {
+  clearSuggestionCursor();
   prefs[key] = !prefs[key];
+  if (prefs[key]) prefs[key === 'suggestAlign' ? 'suggestSpacing' : 'suggestAlign'] = false;
   suggestionIndex = null;
   if (prefs[key]) chooseTool('select');
   pref();
@@ -1441,6 +1475,7 @@ wave.onpointermove = e => {
 wave.onpointerup = e => extendRange(e,wave,true);
 wave.onpointercancel = () => { if (rangeGesture) { clearSection(); refresh(); } };
 wave.onkeydown = e => {
+  if (suggestionNavigationActive()) return; // Let the editor handle suggestion shortcuts.
   if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
     e.preventDefault();
     e.stopPropagation();
@@ -1666,7 +1701,7 @@ $('shortcuts').onclick = () => modal(
     'Controls',
     s.mode === 'practice' ?
         '<ul><li><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Hit notes at the judgement line. Release held notes at the tail.</li><li><kbd>Space</kbd> Skip an available intro, or play / pause.</li><li><kbd>Esc</kbd> Pause.</li><li><kbd>R</kbd> Retry from the start.</li></ul>' :
-        '<ul><li><kbd>Space</kbd> Play or pause from the cursor.</li><li><kbd>R</kbd> Start or stop recording.</li><li><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Tap for a single note. Hold and release for a held note.</li><li><kbd>V</kbd> Select. Drag a note to move it or drag its far end to resize a hold. Double-click a note for exact times and hitsounds.</li><li><kbd>B</kbd> Draw. Click for a single note or drag for a held note.</li><li><kbd>E</kbd> Erase. <kbd>Delete</kbd> removes the selection.</li><li>Scroll the playfield to scrub. Continuous scrolling accelerates. Use the arrow keys for half-beat steps, or hold Shift for larger jumps.</li><li><kbd>⌘/Ctrl Z</kbd> Undo. Add Shift to redo.</li><li>Click or drag the waveform to seek. Shift-drag the waveform or grid to select a section, then move it by one beat or place its first note on a grid line.</li><li>⌘/Ctrl-click individual notes to add or remove them from the selection. Press <kbd>A</kbd> or choose Align, then click a target note to match its start time. Or choose a note value and snap the selection. Clear the selection to snap the entire beatmap.</li></ul>');
+        '<ul><li><kbd>Space</kbd> Play or pause from the cursor.</li><li><kbd>R</kbd> Start or stop recording.</li><li><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Tap for a single note. Hold and release for a held note.</li><li><kbd>V</kbd> Select. Drag a note to move it or drag its far end to resize a hold. Double-click a note for exact times and hitsounds.</li><li><kbd>B</kbd> Draw. Click for a single note or drag for a held note.</li><li><kbd>E</kbd> Erase. <kbd>Delete</kbd> removes the selection.</li><li>Scroll the playfield to scrub. Continuous scrolling accelerates. With suggestions enabled, ← and → jump to the previous and next group. Otherwise the arrows move by half a beat. Hold Shift for larger steps.</li><li><kbd>⌘/Ctrl Z</kbd> Undo. Add Shift to redo.</li><li>Click or drag the waveform to seek. Shift-drag the waveform or grid to select a section, then move it by one beat or place its first note on a grid line.</li><li>⌘/Ctrl-click individual notes to add or remove them from the selection. Press <kbd>A</kbd> or choose Align, then click a target note to match its start time. Or choose a note value and snap the selection. Clear the selection to snap the entire beatmap.</li></ul>');
 grid.ondblclick = e => {
   if (s.running || s.mode !== 'edit' || s.tool !== 'select') return;
   const g = geometry(grid, s, s.pos), pt = localXY(e, grid),
@@ -2257,6 +2292,11 @@ window.addEventListener('keydown', e => {
     e.preventDefault();
     if (!e.repeat) press(l, e.timeStamp);
     return
+  }
+  if (suggestionNavigationActive() && ['ArrowLeft','ArrowRight'].includes(e.key)) {
+    e.preventDefault();
+    if (!e.repeat && !drag && !rangeGesture) jumpToSuggestion(e.key === 'ArrowRight');
+    return;
   }
   if (e.repeat) return;
   if (desktop && s.mode === 'practice' && e.code === 'Enter' && !s.running) {

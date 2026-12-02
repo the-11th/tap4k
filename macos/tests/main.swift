@@ -947,6 +947,10 @@ import UniformTypeIdentifiers
             setTolerance(20);
             const row=list.querySelector('.suggested-chord');
             if(!row || !row.textContent.includes('14 ms') || list.hidden)throw Error('Missed slightly staggered chord');
+            key('ArrowRight','ArrowRight');
+            if(row.getAttribute('aria-current')!=='true' || document.querySelector('#sectionInfo').textContent!=='2 notes selected')
+                throw Error('Right arrow did not select the suggested chord');
+            document.querySelector('#clearSection').click();document.querySelector('#rewind').click();
             const headClick = (lane,time)=>{
                 const options={pointerId:89,button:0,bubbles:true,clientX:box.left+g.left+(lane+.5)*g.col,clientY:box.top+g.y(time)};
                 grid.setPointerCapture=()=>{};
@@ -1044,16 +1048,45 @@ import UniformTypeIdentifiers
             get('suggestAlign').click();
             const align=get('alignmentTolerance'), spacing=get('spacingTolerance');
             const set=(input,v)=>{input.value=v;input.dispatchEvent(new Event('input'))};
-            for(const [input,toggle] of [[align,get('suggestAlign')],[spacing,get('suggestSpacing')]]) {
+            const active=id=>get(id).getAttribute('aria-checked')==='true';
+            const checkRow=(input,toggle)=>{
                 const a=input.getBoundingClientRect(), b=toggle.getBoundingClientRect();
                 if(!a.width || Math.abs((a.top+a.bottom-b.top-b.bottom)/2)>2)
                     throw Error('Tolerance field is missing from its switch row');
-            }
-            set(align,4);set(spacing,16);
+            };
+            if(active('suggestSpacing') || !active('suggestAlign') || !spacing.parentElement.hidden)
+                throw Error('Alignment did not switch spacing off');
+            checkRow(align,get('suggestAlign'));set(align,4);
+            get('suggestSpacing').click();
+            if(active('suggestAlign') || !active('suggestSpacing') || !align.parentElement.hidden)
+                throw Error('Spacing did not switch alignment off');
+            checkRow(spacing,get('suggestSpacing'));set(spacing,16);
             if(get('spacingList').children.length || align.value!=='4')throw Error('Spacing exceeded its independent gap limit');
-            set(spacing,17);get('suggestAlign').click();
-            if(!align.parentElement.hidden || spacing.parentElement.hidden || spacing.value!=='17')
-                throw Error('Disabling alignment affected the spacing field');
+            set(spacing,17);
+
+            const seek=t=>{get('songSeek').value=t;get('songSeek').dispatchEvent(new Event('input'))};
+            const arrow=(key,target=grid)=>target.dispatchEvent(new KeyboardEvent('keydown',{key,code:key,bubbles:true,cancelable:true}));
+            seek(2000);document.querySelector('[data-tool="draw"]').click();
+            grid.setPointerCapture=()=>{};
+            [250,500,750].forEach((t,lane)=>{
+                for(const type of ['pointerdown','pointerup'])grid.dispatchEvent(new PointerEvent(type,event(lane,t)));
+            });
+            delete grid.setPointerCapture;
+            document.querySelector('[data-tool="select"]').click();
+            grid.dispatchEvent(new MouseEvent('dblclick',event(1,500)));
+            get('noteStart').value='2512';get('applyNote').click();
+            const current=()=>get('spacingList').querySelector('[aria-current="true"]')?.dataset.time;
+            if(get('spacingList').children.length!==2)throw Error('Expected two spacing suggestions');
+            seek(0);arrow('ArrowRight');
+            if(current()!=='250')throw Error('Right missed first spacing group');
+            arrow('ArrowRight',get('wave'));
+            if(current()!=='2250' || Number(get('songSeek').value)!==2000)throw Error('Right did not seek next group');
+            arrow('ArrowLeft');
+            if(current()!=='250' || Number(get('songSeek').value)!==0)throw Error('Left did not seek previous group');
+            arrow('ArrowLeft');
+            if(current()!=='2250')throw Error('Suggestion navigation did not wrap');
+            for(let i=0;i<4;i++)get('undo').click();
+            get('clearSection').click();seek(0);
             const row=get('spacingList').querySelector('.suggested-run');
             if(!row?.textContent.includes('1/2 beat'))throw Error('Missing eighth-note spacing suggestion');
             const read=async()=>{await window.tap4kSaveBeforeQuit();return (await restore()).chart.p.notes.map(n=>n.t).join(',')};
