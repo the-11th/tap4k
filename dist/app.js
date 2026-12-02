@@ -1,4 +1,4 @@
-import {alignmentSuggestions, alignNotes, quantizeNotes, shiftSection} from './section-edit.js';
+import {alignEndpoints, translateSelection, alignmentSuggestions, alignNotes, quantizeNotes, shiftSection} from './section-edit.js';
 import {clamp, id, partitionPoint, section, recordingDivision, snap, collision, recorded, fmt, grade, maniaRank, hitWindows, addPracticeScore, pointsFor, divisors, demoProject, serialize} from './core.js';
 import {loadMediaAssets, sampleNames, waveFile} from './samples.js';
 import {icons} from './icons.js';
@@ -9,20 +9,20 @@ import {embeddedMp3Cover} from './mp3-cover.js';
 import {HitErrorMeter} from './meter.js';
 import {FrameClock} from './frame-clock.js';
 import {chartIndex, invalidateChart} from './chart-index.js';
-import {geometry, renderGrid, waveform, palettes} from './render.js';
+import {geometry, renderGrid, waveform, drawDifficulty, palettes} from './render.js';
 import {savedOffset, tapMeasurement, offsetEstimate} from './offset.js';
 import {StudioAudio, analyzeBuffer, hitsoundKits} from './audio.js';
 import {createPauseScreen} from './pause.js';
-import {maniaStars} from './difficulty.js';
+import {maniaStars, sectionDifficulty} from './difficulty.js';
 import {setSongTitle} from './song-title.js';
 import {SongSelect} from './library.js';
 import {bundledSongs, songSummary, waveformPeaks} from './songs.js';
-import {restore, persist, listSongs, savePlay, playsForSong} from './storage.js';
+import {nativeStudio, preferenceKey, restore, persist, listSongs, savePlay, playsForSong} from './storage.js';
 import {stageImport, editedCoverName, packageMap, download, safeName} from './io.js';
 const $ = id => document.getElementById(id), grid = $('grid'), wave = $('wave'),
       dialog = $('dialog');
 const meter = new HitErrorMeter($('errorMeter'));
-const desktop = location.protocol === 'phaseform:';
+const desktop = nativeStudio;
 const pauseScreen = createPauseScreen({
   desktop,
   resume: () => start('practice'),
@@ -33,6 +33,7 @@ let library, previewSource, previewGeneration = 0;
 const defaults = {
   smart: true,
   suggestAlign: false,
+  alignmentTolerance: 20,
   overwrite: false,
   div: 4,
   speed: 1,
@@ -52,12 +53,15 @@ const defaults = {
 };
 let prefs = {...defaults};
 try {
-  const saved = JSON.parse(localStorage.getItem('phaseform-prefs') || '{}');
+  const saved = JSON.parse(localStorage.getItem(preferenceKey) || '{}');
   Object.assign(prefs, saved, {universalOffset: savedOffset(saved)});
   if (!saved.hitsoundKitVersion && saved.kit === 'Porcelain') prefs.kit = 'WhiteCat';
   delete prefs.calibration;
 } catch {
 }
+const playbackRates = [.25, .5, 1, 1.5, 2];
+const rateLabels = ['¼×', '½×', '1×', '1.5×', '2×'];
+if (!playbackRates.includes(prefs.rate)) prefs.rate = 1;
 const s = {
   p: demoProject(),
   prefs,
@@ -100,7 +104,7 @@ function audio() {
 }
 function pref() {
   try {
-    localStorage.setItem('phaseform-prefs', JSON.stringify(prefs))
+    localStorage.setItem(preferenceKey, JSON.stringify(prefs))
   } catch {
   }
   dirty = true;
@@ -123,13 +127,29 @@ function chartClock(stamp) {
 function gridMode() {
   return prefs.smart ? 'smart' : prefs.div
 }
+let graphIndex, graphDuration, graphLevels;
+const strainGraph = $('strainGraph'), songSeek = $('songSeek');
+function updateDifficulty() {
+  const index = chartIndex(s.p);
+  if (graphIndex === index && graphDuration === s.duration) return;
+  graphIndex = index;
+  graphDuration = s.duration;
+  graphLevels = sectionDifficulty(s.p.notes, s.duration);
+  drawDifficulty(strainGraph, graphLevels);
+}
+new ResizeObserver(() => { if (graphLevels) drawDifficulty(strainGraph, graphLevels); }).observe(strainGraph);
 function timeUI(t, chart = t) {
+  updateDifficulty();
+  songSeek.max = s.duration;
+  songSeek.value = Math.round(t);
+  songSeek.setAttribute('aria-valuetext',fmt(t, true));
+  const p = section(chart, s.p.points);
+  $('activeMeter').textContent = p.meter + '/4';
   $('preciseTime').textContent = fmt(t, true);
   $('songProgress').style.transform = 'scaleX(' + clamp(t / s.duration, 0, 1) + ')';
   if (s.mode !== 'edit') return;
   $('wTime').textContent = fmt(t);
   wave.setAttribute('aria-valuenow', Math.round(t / 1000));
-  const p = section(chart, s.p.points);
   if (p !== lastBeatSection) {
     lastBeatSection = p;
     [...$('pointNav').children].forEach(
@@ -147,8 +167,8 @@ function stats() {
   } else {
     const holds = s.p.notes.filter(n => n.end != null).length;
     $('noteCounts').textContent = (s.p.notes.length - holds) + ' ' +
-        (s.p.notes.length - holds === 1 ? 'tap note' : 'tap notes') + ' · ' + holds + ' ' +
-        (holds === 1 ? 'long note' : 'long notes');
+        (s.p.notes.length - holds === 1 ? 'single note' : 'single notes') + ' · ' + holds + ' ' +
+        (holds === 1 ? 'held note' : 'held notes');
   }
 }
 let ratedChart = null, baseRating = 0;
@@ -216,6 +236,10 @@ function refresh() {
   $('smart').classList.toggle('on', prefs.smart);
   $('smart').setAttribute('aria-checked', prefs.smart);
   $('division').value = prefs.div;
+  for (const button of $('rateBar').children) {
+    button.setAttribute('aria-pressed', Number(button.value) === prefs.rate);
+    button.disabled = !!leadStart;
+  }
   $('speed').value = prefs.speed;
   $('speedRead').textContent = Number(prefs.speed).toFixed(1) + '×';
   $('speed').style.setProperty('--range-fill', (prefs.speed - .5) / 2.5 * 100 + '%');
@@ -367,6 +391,7 @@ function initRun(start) {
   run = {
     id: id(),
     lanes,
+    rates: new Set([prefs.rate]),
     missWindow: hitWindows(s.p.od)[5],
     total: lanes.flat().reduce((sum, n) => sum + (n.end == null ? 1 : 2), 0),
     introEnd: start === 0 ? introSkipTime(lanes, prefs.rate, prefs.speed, s.duration) : 0,
@@ -556,7 +581,7 @@ async function start(kind) {
     scheduledClicks.clear();
     clickFloor = -Infinity;
     nextMetro = null;
-    const rate = kind === 'practice' ? prefs.rate : 1,
+    const rate = prefs.rate,
           lead = (kind === 'practice' || kind === 'record') && prefs.countIn ? section(s.pos, s.p.points) : null;
     leadStart = lead ? {pos: s.pos, beat: lead.beat} : null;
     displayCount = null;
@@ -629,6 +654,51 @@ function seek(t) {
   timeUI(s.pos);
   if (!initial) schedule()
 }
+function setPlaybackRate(rate) {
+  if (rate === prefs.rate || !playbackRates.includes(rate) || leadStart) return;
+  if (s.running) {
+    const chartTime = sound.offset + (sound.ctx.currentTime-sound.anchor)*1000*sound.rate;
+    const mediaTime = sound.musicPosition(chartTime);
+    // Re-anchor at the same audible sample using the new chart-to-audio rate.
+    const start = mediaTime + prefs.universalOffset*rate;
+    sound.start(buffer, start, rate, 0, s.running === 'timing');
+    previewIndex = partitionPoint(previewNotes, n => n.t < mediaTime);
+    scheduledClicks.clear();
+    clickFloor = -Infinity;
+    nextMetro = null;
+  }
+  if (s.mode === 'practice' && run && (s.running || suspendedPractice)) {
+    run.rates.add(rate);
+    if (run.introEnd) run.introEnd = introSkipTime(run.lanes, rate, prefs.speed, s.duration);
+  }
+  prefs.rate = rate;
+  pref();
+}
+playbackRates.forEach((rate,i) => {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.value = rate;
+  button.textContent = rateLabels[i];
+  button.onclick = () => setPlaybackRate(rate);
+  $('rateBar').append(button);
+});
+let resumeAfterScrub = '';
+songSeek.oninput = () => {
+  resumeAfterScrub ||= s.running;
+  seek(Number(songSeek.value));
+};
+songSeek.onchange = () => {
+  const resume = resumeAfterScrub;
+  resumeAfterScrub = '';
+  if (resume && s.pos < s.duration) start(resume);
+};
+songSeek.onpointerup = () => songSeek.blur();
+songSeek.onwheel = e => {
+  if (busy || e.ctrlKey) return;
+  e.preventDefault();
+  const delta = e.deltaX || e.deltaY;
+  seek(now() + delta*(e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 500 : 5));
+};
 function press(l, stamp) {
   if (library?.visible || busy || dialog.open || pauseScreen.open || s.pressed.has(l)) return;
   let t = chartClock(stamp);
@@ -711,7 +781,8 @@ function showLocalScores() {
     row.open = index === 0;
     const grade = maniaRank(play.accuracy);
     const accuracy = play.accuracy == null ? '—' : play.accuracy.toFixed(2) + '%';
-    const settings = [play.difficulty, play.rate + '×', play.mirror && 'Mirror',
+    const rates = (play.rates ?? [play.rate]).map(rate => rate + '×').join(' / ');
+    const settings = [play.difficulty, rates, play.mirror && 'Mirror',
                       play.start > 0 && 'From ' + fmt(play.start)].filter(Boolean);
     row.innerHTML = '<summary><span class="play-rank">#' + (index+1) + '</span><b>' +
         play.score.toLocaleString() + ' pts</b><span class="play-grade" aria-label="Grade ' + grade + '">' +
@@ -735,7 +806,7 @@ function showLocalScores() {
 function showResults() {
   const play = {
     id: run.id, songKey: s.p.libraryKey, playedAt: Date.now(), difficulty: s.p.version,
-    rate: prefs.rate, mirror: prefs.mirror, start: s.playFrom, score: score.score,
+    rate: prefs.rate, rates: [...run.rates], mirror: prefs.mirror, start: s.playFrom, score: score.score,
     accuracy: score.count ? 100 * score.sum / (300 * score.count) : null,
     maxCombo: score.maxCombo, counts: {...score.counts}
   };
@@ -797,16 +868,17 @@ function updateAlignmentSuggestions() {
   toggle.classList.toggle('on', prefs.suggestAlign);
   list.hidden = !prefs.suggestAlign || s.mode !== 'edit' || !!s.running || !!library?.visible;
   s.suggestedAnchors = !list.hidden && s.tool === 'select' && !sectionAction ? suggestedGroups : null;
-  $('suggestionHint').hidden = !s.suggestedAnchors?.size;
+
+  $('toleranceControl').hidden = list.hidden;
+  if (document.activeElement !== $('tolerance')) $('tolerance').value = prefs.alignmentTolerance;
   if (list.hidden) return;
   const index = chartIndex(s.p);
   if (index === suggestionIndex) return;
   suggestionIndex = index;
-  const suggestions = alignmentSuggestions(s.p, s.duration);
+  const suggestions = alignmentSuggestions(s.p, s.duration, prefs.alignmentTolerance);
   suggestedGroups.clear();
   list.replaceChildren(...suggestions.map(({group, anchors, target, spread}) => {
-    const ids = new Set(group.map(n => n.id));
-    for (const anchor of anchors) suggestedGroups.set(anchor.id, ids);
+    for (const anchor of anchors) suggestedGroups.set(anchor.id + (anchor.tail ? ':end' : ':start'), {group, anchor});
     const row = document.createElement('div'), preview = document.createElement('button');
     const apply = document.createElement('button');
     row.className = 'suggested-chord';
@@ -824,13 +896,21 @@ function updateAlignmentSuggestions() {
       chooseTool('select');
     }
     preview.onclick = selectGroup;
-    apply.onclick = () => { selectGroup(); moveSection({alignTo:target}); };
+    apply.onclick = () => { selectGroup(); moveSection({edges:group, alignTo:target}); };
     row.append(preview, apply);
     return row;
   }));
-  $('suggestionHint').hidden = !s.suggestedAnchors?.size;
-  if (!suggestions.length) list.textContent = 'No nearby note heads.';
+
+  if (!suggestions.length) list.textContent = 'No nearby notes.';
 }
+$('tolerance').oninput = e => {
+  const input = e.currentTarget;
+  if (!input.value || !input.validity.valid) return;
+  prefs.alignmentTolerance = input.valueAsNumber;
+  suggestionIndex = null;
+  pref();
+};
+$('tolerance').onblur = () => { $('tolerance').value = prefs.alignmentTolerance; };
 $('suggestAlign').onclick = () => {
   prefs.suggestAlign = !prefs.suggestAlign;
   if (prefs.suggestAlign) chooseTool('select');
@@ -842,6 +922,8 @@ function moveSection(options, ids = s.sectionIds) {
     let moved;
     if (options.divisor)
       moved = quantizeNotes(s.p.notes, ids.size ? ids : null, s.p.points, options.divisor, s.duration);
+    else if (options.edges)
+      moved = alignEndpoints(s.p.notes, options.edges, options.alignTo.t);
     else if (options.alignTo)
       moved = alignNotes(s.p.notes, ids, options.alignTo, s.duration);
     else moved = shiftSection(s.p.notes, ids, s.p.points, s.duration, options);
@@ -937,7 +1019,7 @@ function extendRange(event, canvas, finish = false) {
     const [a,b] = s.sectionRange;
     s.sectionIds = new Set(s.p.notes.filter(n => n.t >= a && n.t <= b).map(n => n.id));
     rangeGesture = null;
-    if (!s.sectionIds.size) { s.sectionRange = null; msg('No note heads in this section.'); }
+    if (!s.sectionIds.size) { s.sectionRange = null; msg('No notes in this section.'); }
     chooseTool('select');
   }
   return true;
@@ -1029,6 +1111,7 @@ function loop(frameTime) {
       return
     }
     leadStart = null;
+    for (const button of $('rateBar').children) button.disabled = false;
     $('feedback').textContent = '';
   }
   if (s.running) {
@@ -1064,9 +1147,11 @@ function hitAt(l, yy, geo) {
     if (n.lane !== l) continue;
     const y = geo.y(n.t), end = n.end == null ? y : geo.y(n.end);
     if (yy < end - 8 || yy > y + 8) continue;
-    const distance = Math.abs(yy - y);
+    const releaseDistance = n.end == null ? Infinity : Math.abs(yy-end);
+    const startDistance = Math.abs(yy-y), closerToEnd = releaseDistance < startDistance && releaseDistance <= 10;
+    const distance = closerToEnd ? releaseDistance : startDistance;
     if (distance < bestDistance) {
-      hit = {n, tail: n.end != null && Math.abs(yy - end) <= 10};
+      hit = {n, tail: closerToEnd};
       bestDistance = distance;
     }
   }
@@ -1075,14 +1160,15 @@ function hitAt(l, yy, geo) {
 grid.onpointerdown = e => {
   if (e.button !== 0 || s.running || s.mode !== 'edit' || busy) return;
   grid.focus();
-  if (!sectionAction && beginRange(e,grid)) return;
+
   const g = geometry(grid, s, s.pos), pt = localXY(e, grid),
         l = Math.floor((pt.x - g.left) / g.col);
+  if (!sectionAction && (e.shiftKey || s.tool === 'range') && beginRange(e,grid)) return;
   if (l < 0 || l > 3 || pt.y > g.hit + 10) return;
   const at = hitAt(l, pt.y, g), raw = clamp(g.time(pt.y), 0, s.duration);
   if (sectionAction === 'align') {
     if (!s.sectionIds.size) msg('Choose a note value, then click Snap all notes.');
-    else if (at) moveSection({alignTo:at.n});
+    else if (at) moveSection({alignTo:{t:at.tail ? at.n.end : at.n.t}});
     else msg('Click a note to align the selection to its start time.');
     return;
   }
@@ -1100,7 +1186,8 @@ grid.onpointerdown = e => {
     dirty = true;
     return;
   }
-  clearSection();
+  const movingSelection = at && s.tool === 'select' && s.sectionIds.has(at.n.id);
+  if (!movingSelection) clearSection();
   updateSectionControls();
   if (s.tool === 'erase') {
     if (at) {
@@ -1118,17 +1205,19 @@ grid.onpointerdown = e => {
     dirty = true;
     return
   }
-  s.selected = at?.n.id ?? null;
+  s.selected = movingSelection ? null : at?.n.id ?? null;
   const note = at ?
       {...at.n} :
       {id: id(), lane: l, t: snap(raw, s.p.points, gridMode(), s.duration), end: null};
   drag = {
     note,
-    suggestedGroup: at && Math.abs(pt.y - g.y(note.t)) <= 9 && s.suggestedAnchors?.get(note.id),
+    suggestedGroup: at && (at.tail || Math.abs(pt.y-g.y(note.t)) <= 9) &&
+        s.suggestedAnchors?.get(note.id + (at.tail ? ':end' : ':start')),
+    members: movingSelection ? s.p.notes.filter(n => s.sectionIds.has(n.id)) : null,
     before: snapshot(),
     start: pt,
     raw,
-    kind: at ? (at.tail ? 'tail' : 'move') : 'new',
+    kind: movingSelection ? 'group' : at ? (at.tail ? 'tail' : 'move') : 'new',
     pointer: e.pointerId
   };
   s.ghost = {...note};
@@ -1145,6 +1234,21 @@ grid.onpointermove = e => {
   if (drag.suggestedGroup) {
     if (Math.hypot(pt.x - drag.start.x, pt.y - drag.start.y) < 4) return;
     drag.suggestedGroup = null;
+  }
+  if (drag.kind === 'group') {
+    if (Math.hypot(pt.x-drag.start.x, pt.y-drag.start.y) < 4 && !s.groupPreview) return;
+    let lowTime = -Infinity, highTime = Infinity, lowLane = -3, highLane = 3;
+    for (const member of drag.members) {
+      lowTime = Math.max(lowTime, -member.t);
+      highTime = Math.min(highTime, s.duration-(member.end ?? member.t));
+      lowLane = Math.max(lowLane, -member.lane);
+      highLane = Math.min(highLane, 3-member.lane);
+    }
+    const dt = clamp(q(n.t + raw-drag.raw)-n.t, lowTime, highTime);
+    s.groupPreview = translateSelection(drag.members, s.sectionIds, dt, clamp(l-n.lane, lowLane, highLane));
+    s.ghost = null;
+    dirty = true;
+    return;
   }
   if (drag.kind === 'tail')
     n.end = Math.max(n.t + 1, q(raw));
@@ -1169,8 +1273,19 @@ grid.onpointerup = e => {
   const tapped = group && Math.hypot(pt.x - drag.start.x, pt.y - drag.start.y) < 4;
   drag = null;
   s.ghost = null;
-  if (tapped && s.suggestedAnchors?.get(old.id) === group) {
-    moveSection({alignTo:old}, group);
+  if (tapped) {
+    moveSection({edges:group.group, alignTo:group.anchor}, new Set(group.group.map(n => n.id)));
+    return;
+  }
+  if (kind === 'group') {
+    const moved = s.groupPreview;
+    s.groupPreview = null;
+    dirty = true;
+    if (!moved) return;
+    const remaining = s.p.notes.filter(n => !s.sectionIds.has(n.id));
+    if (moved.some(n => collision(n, remaining))) { msg('Notes cannot overlap in one lane.'); return; }
+    s.p.notes = remaining.concat(moved);
+    commit(b);
     return;
   }
   if (collision(n, s.p.notes)) {
@@ -1189,6 +1304,7 @@ grid.onpointerup = e => {
 };
 grid.onpointercancel = () => {
   if (rangeGesture) { clearSection(); refresh(); }
+  s.groupPreview = null;
   drag = null;
   s.ghost = null;
   dirty = true
@@ -1266,7 +1382,7 @@ let stopCalibration = null;
 function showSettings(tab = 'audio') {
   stopCalibration?.();
   const tabs = [['audio', 'Audio'], s.mode === 'edit' ? ['editor', 'Editor'] : ['gameplay', 'Gameplay']];
-  const nav = '<div class="settingsTabs" aria-label="Settings sections">' +
+  const nav = '<div class="settingsTabs segments" aria-label="Settings sections">' +
       tabs.map(
               ([id, name]) => '<button class="tab ' + (id === tab ? 'active' : '') +
                   '" data-section="' + id + '" aria-pressed="' + (id === tab) + '">' + name +
@@ -1294,7 +1410,7 @@ function showSettings(tab = 'audio') {
   } else if (tab === 'gameplay') {
     body = '<div class="row">' + select('skin', 'Note skin', Object.keys(palettes)) +
         '<label class="field">Playback rate<select id="rate">' +
-        [.75, 1, 1.25, 1.5]
+        playbackRates
             .map(
                 v => '<option value="' + v + '" ' + (prefs.rate === v ? 'selected' : '') + '>' + v +
                     '×</option>')
@@ -1306,7 +1422,7 @@ function showSettings(tab = 'audio') {
         check('showErrorMeter', 'Hit error meter') + check('sv', 'Apply beatmap scroll velocity') + check('countIn', 'One-bar count-in');
   } else {
     body = field(
-               'Long note threshold (ms)', 'threshold', prefs.threshold, 'number',
+               'Held note threshold (ms)', 'threshold', prefs.threshold, 'number',
                'min="50" max="1000"') +
         check('autoSound', 'Preview mapped hitsounds') + check('countIn', 'One-bar count-in');
   }
@@ -1319,6 +1435,7 @@ function showSettings(tab = 'audio') {
     const el = $(k);
     if (!el) continue;
     el.onchange = () => {
+      if (k === 'rate') { setPlaybackRate(Number(el.value)); return; }
       if (el.type === 'number' && !el.value.trim()) {
         el.value = prefs[k];
         return
@@ -1330,7 +1447,7 @@ function showSettings(tab = 'audio') {
         if (el.type === 'number') prefs[k] = Math.round(prefs[k]);
         el.value = prefs[k]
       } else
-        prefs[k] = k === 'rate' ? Number(el.value) : el.value;
+        prefs[k] = el.value;
       audio();
       pref();
     };
@@ -1454,8 +1571,8 @@ $('settings').onclick = () => { if (!pauseScreen.open && s.running !== 'practice
 $('shortcuts').onclick = () => modal(
     'Controls',
     s.mode === 'practice' ?
-        '<ul><li><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Hit notes at the judgement line. Release long notes at the tail.</li><li><kbd>Space</kbd> Skip an available intro, or play / pause.</li><li><kbd>Esc</kbd> Pause.</li><li><kbd>R</kbd> Retry from the start.</li></ul>' :
-        '<ul><li><kbd>Space</kbd> Play or pause from the cursor.</li><li><kbd>R</kbd> Start or stop recording.</li><li><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Press for taps and hold for long notes (LNs).</li><li><kbd>V</kbd> Select. Drag a note to move it or drag its far end to resize a hold. Double-click a note for exact times and hitsounds.</li><li><kbd>B</kbd> Draw. Click the grid for a tap or drag for a hold.</li><li><kbd>E</kbd> Erase. <kbd>Delete</kbd> removes the selection.</li><li>Scroll the playfield to scrub. Continuous scrolling accelerates. Use the arrow keys for half-beat steps, or hold Shift for larger jumps.</li><li><kbd>⌘/Ctrl Z</kbd> Undo. Add Shift to redo.</li><li>Click or drag the waveform to seek. Shift-drag the waveform or grid to select a section, then move it by one beat or place its first note on a grid line.</li><li>⌘/Ctrl-click individual notes to add or remove them from the selection. Choose Align, then click a target note to match its start time. Or choose a note value and snap the selection. Clear the selection to snap the entire beatmap.</li></ul>');
+        '<ul><li><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Hit notes at the judgement line. Release held notes at the tail.</li><li><kbd>Space</kbd> Skip an available intro, or play / pause.</li><li><kbd>Esc</kbd> Pause.</li><li><kbd>R</kbd> Retry from the start.</li></ul>' :
+        '<ul><li><kbd>Space</kbd> Play or pause from the cursor.</li><li><kbd>R</kbd> Start or stop recording.</li><li><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Tap for a single note. Hold and release for a held note.</li><li><kbd>V</kbd> Select. Drag a note to move it or drag its far end to resize a hold. Double-click a note for exact times and hitsounds.</li><li><kbd>B</kbd> Draw. Click for a single note or drag for a held note.</li><li><kbd>E</kbd> Erase. <kbd>Delete</kbd> removes the selection.</li><li>Scroll the playfield to scrub. Continuous scrolling accelerates. Use the arrow keys for half-beat steps, or hold Shift for larger jumps.</li><li><kbd>⌘/Ctrl Z</kbd> Undo. Add Shift to redo.</li><li>Click or drag the waveform to seek. Shift-drag the waveform or grid to select a section, then move it by one beat or place its first note on a grid line.</li><li>⌘/Ctrl-click individual notes to add or remove them from the selection. Press <kbd>A</kbd> or choose Align, then click a target note to match its start time. Or choose a note value and snap the selection. Clear the selection to snap the entire beatmap.</li></ul>');
 grid.ondblclick = e => {
   if (s.running || s.mode !== 'edit' || s.tool !== 'select') return;
   const g = geometry(grid, s, s.pos), pt = localXY(e, grid),
@@ -1519,7 +1636,7 @@ async function detectTempo(button) {
         result.points
             .map(
                 p => '<div class="tempoResult"><time>' + fmt(p.t, true) + '</time><strong>' +
-                    Number((60000 / p.beat).toFixed(2)) + ' BPM</strong></div>')
+                    Number((60000 / p.beat).toFixed(2)) + ' BPM · ' + (p.meterDetected ? p.meter + '/4' : 'Meter uncertain') + '</strong></div>')
             .join('');
     modal(
         'Detected timing points',
@@ -1529,7 +1646,10 @@ async function detectTempo(button) {
     $('applyTiming').onclick = () => {
       const before = snapshot();
       s.p.points =
-          result.points.map(p => ({...section(p.t, before.points), t: p.t, beat: p.beat}));
+          result.points.map(p => {
+            const previous = section(p.t, before.points);
+            return {...previous, t:p.t, beat:p.beat, meter:p.meterDetected ? p.meter : previous.meter};
+          });
       commit(before);
       dialog.close();
     };
@@ -2048,6 +2168,11 @@ window.addEventListener('keydown', e => {
   if (desktop && s.mode === 'practice' && e.code === 'Enter' && !s.running) {
     e.preventDefault(); start('practice'); return;
   }
+  if (!s.running && s.mode === 'edit' && e.code === 'KeyA' && (s.sectionIds.size || s.selected)) {
+    e.preventDefault();
+    toggleSectionAction('align');
+    return;
+  }
   if (sectionAction && e.code === 'Escape') {
     e.preventDefault();
     sectionAction = null;
@@ -2098,7 +2223,7 @@ function blur() {
   if (s.running === 'practice') openPauseMenu();
   else pause();
   s.pressed.clear();
-  s.ghost = null;
+  s.ghost = s.groupPreview = null;
   drag = null;
   syncKeys();
   dirty = true
@@ -2221,7 +2346,7 @@ if (desktop) {
   $('songScores').onclick=showLocalScores;
   for(const [dock,id] of [['dockPlay','playTab'],['dockEdit','editorTab'],['dockSettings','settings'],['dockImport','importBtn'],['dockExport','exportBtn']])
     $(dock).onclick=()=>$(id).click();
-  window.phaseformSaveBeforeQuit = async () => {
+  window.tap4kSaveBeforeQuit = async () => {
     blur();
     flush();
     await Promise.all([saveChain, pendingPlay]);

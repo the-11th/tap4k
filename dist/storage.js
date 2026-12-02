@@ -1,9 +1,37 @@
 import {maniaStars} from './difficulty.js';
 
+// Upgrades retain their signed app identity and its private WebKit storage origin.
+export const nativeStudio = Boolean(globalThis.webkit?.messageHandlers?.displayClock);
+async function storageNamespace() {
+  if (nativeStudio) return location.protocol.slice(0,-1);
+  // A locally served browser build can also have a library from an earlier release.
+  if (globalThis.indexedDB?.databases) {
+    const databases = await indexedDB.databases();
+    if (databases.some(db => db.name === 'tap4k-studio')) return 'tap4k';
+    for (const {name} of databases) {
+      if (!name?.endsWith('-studio')) continue;
+      const library = await new Promise(resolve => {
+        const request = indexedDB.open(name);
+        request.onerror = () => resolve(false);
+        request.onupgradeneeded = () => request.transaction.abort();
+        request.onsuccess = () => {
+          const db = request.result;
+          const matches = ['studio','charts','media','songs'].every(store => db.objectStoreNames.contains(store));
+          db.close();
+          resolve(matches);
+        };
+      });
+      if (library) return name.slice(0,-7);
+    }
+  }
+  return 'tap4k';
+}
+const namespace = await storageNamespace().catch(() => 'tap4k');
+export const preferenceKey = namespace + '-prefs';
 let opening;
 function db() {
   return opening ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open('phaseform-studio', 3);
+    const request = indexedDB.open(namespace + '-studio', 3);
     request.onupgradeneeded = () => {
       const database = request.result;
       for (const store of ['studio', 'charts', 'media', 'songs'])

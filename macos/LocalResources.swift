@@ -3,7 +3,8 @@ import WebKit
 
 /// A private, stable origin for the signed resources. No listener, port or remote host.
 final class LocalResources: NSObject, WKURLSchemeHandler {
-    static let home = URL(string: "phaseform://app/index.html")!
+    static let scheme = Bundle.main.bundleIdentifier?.components(separatedBy: ".").dropFirst().first ?? "tap4k"
+    static let home = URL(string: "\(scheme)://app/index.html")!
     private let root: URL
     private let types = ["html": "text/html", "js": "text/javascript", "css": "text/css",
                          "jpg": "image/jpeg", "svg": "image/svg+xml", "ttf": "font/ttf", "mp3": "audio/mpeg", "wav": "audio/wav"]
@@ -21,7 +22,7 @@ final class LocalResources: NSObject, WKURLSchemeHandler {
             let bytes = try Data(contentsOf: file, options: .mappedIfSafe)
             let headers = ["Content-Type": mime, "Content-Length": String(bytes.count),
                            "Access-Control-Allow-Origin": "*",
-                           "Content-Security-Policy": "default-src 'none'; script-src phaseform:; style-src phaseform: 'unsafe-inline'; font-src phaseform:; img-src phaseform: data: blob:; connect-src phaseform:; worker-src phaseform: blob:; media-src phaseform: blob:; object-src 'none'; base-uri 'none'; form-action 'none'"]
+                           "Content-Security-Policy": "default-src 'none'; script-src \(Self.scheme):; style-src \(Self.scheme): 'unsafe-inline'; font-src \(Self.scheme):; img-src \(Self.scheme): data: blob:; connect-src \(Self.scheme):; worker-src \(Self.scheme): blob:; media-src \(Self.scheme): blob:; object-src 'none'; base-uri 'none'; form-action 'none'"]
             task.didReceive(HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)!)
             task.didReceive(bytes)
             task.didFinish()

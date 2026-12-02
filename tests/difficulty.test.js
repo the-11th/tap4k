@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {maniaStars} from '../dist/difficulty.js';
+import {maniaStars, sectionDifficulty} from '../dist/difficulty.js';
 import {bundledSongs} from '../dist/songs.js';
 
 test('base mania rating handles empty charts, individual strain and time decay', () => {
@@ -21,4 +21,14 @@ test('base mania rating responds to jacks, patterns, hold overlaps and density',
   assert.ok(maniaStars(dense)>maniaStars(stream));
   assert.ok(maniaStars(holds)>maniaStars(stream));
   assert.ok(bundledSongs.get('afterburn').stars>bundledSongs.get('tidal-glass').stars);
+});
+
+test('three-second difficulty bins preserve silence and count held sections and chords', () => {
+  const notes=[{t:3000,lane:0},{t:3000,lane:2},{t:6200,end:9300,lane:1}];
+  const levels=sectionDifficulty(notes,15000);
+  assert.equal(levels.length,5);
+  assert.equal(levels[0],0);
+  assert.equal(levels[1],2/3);
+  assert.ok(levels[2]>levels[3] && levels[3]>0);
+  assert.equal(levels[4],0);
 });

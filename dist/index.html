@@ -7,7 +7,7 @@
 </head>
 <body>
 <header class="top">
-  <nav aria-label="Game mode">
+  <nav class="segments" aria-label="Game mode">
     <button id="editorTab" class="tab active">Edit</button><button id="playTab" class="tab">Play</button>
   </nav>
   <div class="topend">
@@ -47,24 +47,15 @@
       <canvas id="wave" aria-label="Song timeline" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="60" aria-valuenow="15"></canvas>
       <div class="waveaxis" id="waveAxis"></div>
     </div>
+    <div class="track-options"><span class="signature">Time signature <output id="activeMeter">4/4</output></span>
+      <div id="rateBar" class="segments" role="group" aria-label="Playback rate" title="Playback rate"></div>
+    </div>
   </section>
   <div class="workspace">
     <section class="highway panel">
       <div class="panelhead">
-        <h2 id="highTitle">Note grid</h2><span id="noteCounts"></span>
-        <div class="tools" id="toolset">
-          <button class="tool active" data-tool="select" aria-label="Select and move notes" title="Select (V)"><i data-i="cursor"></i></button>
-          <button class="tool" data-tool="range" aria-label="Select a section" title="Select a section on the grid or timeline (Shift-drag)"><i data-i="range"></i></button>
-          <button class="tool" data-tool="draw" aria-label="Draw notes" title="Place notes (B)"><i data-i="pencil"></i></button>
-          <button class="tool" data-tool="erase" aria-label="Erase notes" title="Erase notes (E)"><i data-i="eraser"></i></button>
-          <b></b><button class="tool" id="undo" title="Undo" aria-label="Undo"><i data-i="undo"></i></button>
-          <button class="tool" id="redo" title="Redo" aria-label="Redo"><i data-i="redo"></i></button>
-        </div>
-        <div id="sectionEdit" hidden><span id="sectionInfo" role="status"></span><div id="sectionMoves">
-          <button id="earlierBeat" title="Move selection one beat earlier">−1 beat</button>
-          <button id="laterBeat" title="Move selection one beat later">+1 beat</button>
-          <button id="placeSection">Place on grid</button><button id="clearSection">Clear</button>
-        </div></div>
+        <h2 id="highTitle">Note chart</h2><span id="noteCounts"></span>
+
       </div>
       <div class="stage"><canvas id="grid" tabindex="0" aria-label="Four-key playfield"></canvas>
         <button type="button" id="skipIntro" hidden>Skip intro <kbd>Space</kbd></button>
@@ -83,7 +74,10 @@
         </svg>
         <span aria-hidden="true">Late</span>
       </div>
-      <div class="song-progress" aria-hidden="true"><b id="songProgress"></b></div>
+      <div class="song-progress">
+        <canvas id="strainGraph" role="img" aria-label="Relative difficulty in three-second sections" title="Relative difficulty · 3-second average"></canvas>
+        <b id="songProgress"></b><input type="range" id="songSeek" aria-label="Song position" min="0" max="60000" step="1" value="0">
+      </div>
       <div class="transport">
         <button class="iconBtn" id="rewind" aria-label="Return to start" title="Return to start"><i data-i="back"></i></button>
         <button class="btn play" id="play"><i data-i="play"></i><span>Play</span></button>
@@ -104,8 +98,21 @@
           <div class="fieldHeading">Timing points</div><div id="pointNav" aria-label="Seek to timing point"></div>
           <div class="rulerule"></div><div class="switchrow"><label for="smart">Adaptive beat snap</label><button id="smart" role="switch" aria-checked="true" aria-label="Adaptive beat snap" class="switch on"><b></b></button></div>
           <label class="gridlabel" for="division">Beat snap divisor</label><select id="division"></select>
+        <div class="tools" id="toolset">
+          <button class="tool active" data-tool="select" aria-label="Select and move notes" title="Select (V)"><i data-i="cursor"></i></button>
+          <button class="tool" data-tool="range" aria-label="Select a section" title="Select a section on the grid or timeline (Shift-drag)"><i data-i="range"></i></button>
+          <button class="tool" data-tool="draw" aria-label="Draw notes" title="Place notes (B)"><i data-i="pencil"></i></button>
+          <button class="tool" data-tool="erase" aria-label="Erase notes" title="Erase notes (E)"><i data-i="eraser"></i></button>
+          <b></b><button class="tool" id="undo" title="Undo" aria-label="Undo"><i data-i="undo"></i></button>
+          <button class="tool" id="redo" title="Redo" aria-label="Redo"><i data-i="redo"></i></button>
+        </div>
+        <div id="sectionEdit" hidden><span id="sectionInfo" role="status"></span><div id="sectionMoves">
+          <button id="earlierBeat" title="Move selection one beat earlier">−1 beat</button>
+          <button id="laterBeat" title="Move selection one beat later">+1 beat</button>
+          <button id="placeSection">Place on grid</button><button id="clearSection">Clear</button>
+        </div></div>
           <div id="alignment" hidden>
-            <button id="alignSection" aria-pressed="false" aria-controls="alignGrid">Align</button>
+            <button id="alignSection" title="Align (A)" aria-keyshortcuts="A" aria-pressed="false" aria-controls="alignGrid">Align</button>
             <div id="alignGrid" hidden>
               <span id="alignHint" role="status"></span>
               <select id="alignDivision" aria-label="Alignment note value"></select>
@@ -113,7 +120,7 @@
             </div>
           </div>
           <div class="switchrow suggestion-switch"><label id="suggestLabel" for="suggestAlign">Alignment suggestions</label><button id="suggestAlign" role="switch" aria-labelledby="suggestLabel" aria-controls="suggestionList" aria-checked="false" class="switch"><b></b></button></div>
-          <p id="suggestionHint" hidden>Click a gold note head to align its chord.</p>
+          <label id="toleranceControl" class="tolerance" hidden><input id="tolerance" aria-label="Alignment tolerance in milliseconds" type="number" min="0" max="1000" step="1"> ms</label>
           <div id="suggestionList" aria-label="Suggested chords" hidden></div>
           <div class="rulerule"></div><div class="switchrow speed"><label for="speed">Scroll speed</label><output id="speedRead">1.0×</output></div>
           <input id="speed" class="range" type="range" min=".5" max="3" step=".1" value="1">
@@ -125,14 +132,14 @@
 </main>
 <nav id="gameDock" aria-label="Game controls" hidden>
   <button id="dockSongs"><i data-i="songStack"></i><span>Song select</span></button>
-  <button id="dockPlay" aria-pressed="true"><i data-i="play"></i><span>Play mode</span></button>
-  <button id="dockEdit" aria-pressed="false"><i data-i="mapEdit"></i><span>Edit mode</span></button>
+  <div class="segments dock-modes"><button id="dockPlay" aria-pressed="true"><i data-i="play"></i><span>Play mode</span></button>
+  <button id="dockEdit" aria-pressed="false"><i data-i="mapEdit"></i><span>Edit mode</span></button></div>
   <span class="dock-space"></span>
   <button id="dockImport" title="Import (⌘O)" aria-label="Import"><i data-i="importSong"></i></button>
   <button id="dockExport" title="Export beatmap (⌘S)" aria-label="Export beatmap"><i data-i="exportSong"></i></button>
   <button id="dockSettings" title="Settings (⌘,)" aria-label="Settings"><i data-i="mix"></i></button>
 </nav>
-<dialog id="dialog" aria-labelledby="dialogTitle"><div class="dialoghead"><h2 id="dialogTitle"></h2><div id="scoreSort" role="group" aria-label="Sort local scores"><button id="sortScore" type="button">Score</button><button id="sortDate" type="button">Date completed</button></div><button class="iconBtn" id="closeDialog" aria-label="Close dialog"><i data-i="close"></i></button></div><div id="dialogBody"></div></dialog>
+<dialog id="dialog" aria-labelledby="dialogTitle"><div class="dialoghead"><h2 id="dialogTitle"></h2><div id="scoreSort" class="segments" role="group" aria-label="Sort local scores"><button id="sortScore" type="button">Score</button><button id="sortDate" type="button">Date completed</button></div><button class="iconBtn" id="closeDialog" aria-label="Close dialog"><i data-i="close"></i></button></div><div id="dialogBody"></div></dialog>
 <input hidden id="audioInput" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a"><div id="toast" role="status"></div><input hidden multiple id="fileInput" type="file" accept=".mp3,.wav,.ogg,.m4a,.osu,.osz,audio/*">
 <script src="./lib/jszip.min.js"></script><script type="module" src="./app.js"></script>
 </body></html>

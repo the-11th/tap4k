@@ -52,7 +52,7 @@ final class Application: NSObject, NSApplicationDelegate {
         guard let player else { return .terminateNow }
         Task {
             do {
-                _ = try await player.web.callAsyncJavaScript("if (window.phaseformSaveBeforeQuit) await window.phaseformSaveBeforeQuit(); return true", arguments: [:], in: nil, contentWorld: .page)
+                _ = try await player.web.callAsyncJavaScript("if (window.tap4kSaveBeforeQuit) await window.tap4kSaveBeforeQuit(); return true", arguments: [:], in: nil, contentWorld: .page)
                 sender.reply(toApplicationShouldTerminate: true)
             } catch {
                 let alert = NSAlert(error: error)

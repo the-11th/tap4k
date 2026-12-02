@@ -192,3 +192,13 @@ body.mapping:not(.selecting) #gameDock button {padding:0 6px}
 @media(max-height:540px){.mapping .transport{height:30px}}
 
 .mapping .track {width:min(33vw,440px)}
+
+#gameDock .dock-modes:has(#dockEdit[hidden]) {display:none}
+#gameDock .dock-modes button[aria-pressed="true"] {background:#503847;color:#ffd8ea}
+#gameDock .dock-modes button {font-size:12px;min-height:24px;height:auto;padding:4px 9px}
+.mapping #editorControls {bottom:99px}
+.mapping:not(.selecting) #gameDock {bottom:76px}
+.practice .track-options {width:100%}
+@media(max-width:780px) {
+  #rateBar button {min-width:0;padding-inline:5px}
+}

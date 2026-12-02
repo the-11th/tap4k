@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {analyze} from '../dist/analysis.js';
 import {recordingDivision, snap} from '../dist/core.js';
-import {alignmentSuggestions, alignNotes, quantizeNotes, shiftSection} from '../dist/section-edit.js';
+import {alignEndpoints, alignmentSuggestions, alignNotes, quantizeNotes, shiftSection} from '../dist/section-edit.js';
 
 const points = [{t:0,beat:500,meter:4},{t:2000,beat:250,meter:4}];
 test('captured rhythm resolves jitter on repeating subdivisions and allows deliberate faster notes', () => {
@@ -111,12 +111,37 @@ test('chord suggestions use the local tempo, distinct lanes and a bounded total 
   assert.equal(alignNotes(notes,new Set(group.map(n=>n.id)),target,3500).find(n=>n.lane===1).end,1100);
 });
 
-test('suggestion anchors avoid hold collisions and the end of the song', () => {
+test('mixed release and start anchors keep the lane free and respect the chart end', () => {
   const notes = [{id:'h',lane:0,t:0,end:1005},{id:'a',lane:0,t:1010,end:1500},{id:'b',lane:1,t:1000,end:1500}];
-  assert.deepEqual(alignmentSuggestions({notes,points},1500),[]);
-  const [suggestion] = alignmentSuggestions({notes,points},1600);
-  assert.equal(suggestion.target.t,1010);
-  assert.deepEqual(suggestion.anchors.map(n=>n.t),[1010]);
+  const [short] = alignmentSuggestions({notes,points},1500);
+  assert.deepEqual(short.anchors.map(n=>n.t),[1000]);
+  const aligned = alignEndpoints(notes,short.group,1000);
+  assert.deepEqual(aligned.map(n=>[n.t,n.end]),[[0,1000],[1000,1490],[1000,1500]]);
+  const [longer] = alignmentSuggestions({notes,points},1600);
+  assert.deepEqual(longer.anchors.map(n=>n.t),[1005,1000,1010]);
+});
+
+test('held releases align with single notes at the user-selected tolerance', () => {
+  const notes = [{id:'a',lane:0,t:0,end:510},{id:'b',lane:1,t:140,end:520},{id:'c',lane:2,t:500}];
+  const project = {notes,points};
+  assert.equal(alignmentSuggestions(project,2000,9).length,0);
+  const [match] = alignmentSuggestions(project,2000,20);
+  assert.deepEqual(match.anchors.map(n=>n.t),[510,500,520]);
+  assert.deepEqual(alignEndpoints(notes,match.group,520).map(n=>[n.t,n.end]),[[0,520],[140,520],[520,undefined]]);
+});
+
+test('audio accent cycles distinguish triple and quadruple meter and leave flat pulses uncertain', () => {
+  for (const meter of [3,4,5,7,0]) {
+    const sr=8000, samples=new Float32Array(32*sr);
+    for(let i=0;i<64;i++) {
+      const start=i*4000, level=meter && i%meter===0 ? .95 : .22;
+      for(let j=0;j<200;j++) samples[start+j]=level*Math.sin(j*.34)*Math.exp(-j/40);
+    }
+    const result=analyze(samples,sr);
+    assert.ok(Math.abs(result.bpm-120)<1);
+    assert.equal(result.points[0].meter,meter || 4);
+    assert.equal(result.points[0].meterDetected,Boolean(meter));
+  }
 });
 
 test('multiband pulse detection resolves a 102 BPM drum beat under syncopated triplets', () => {

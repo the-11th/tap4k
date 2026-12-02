@@ -26,7 +26,7 @@ class PlayerWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDele
         let config = WKWebViewConfiguration()
         config.websiteDataStore = store ?? .default()
         config.mediaTypesRequiringUserActionForPlayback = []
-        config.setURLSchemeHandler(LocalResources(root: resources), forURLScheme: "phaseform")
+        config.setURLSchemeHandler(LocalResources(root: resources), forURLScheme: LocalResources.scheme)
         web = WKWebView(frame: .zero, configuration: config)
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 760),
                           styleMask: [.titled, .closable, .resizable, .miniaturizable],
@@ -45,7 +45,7 @@ class PlayerWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDele
         window.collectionBehavior = [.fullScreenPrimary]
         window.contentView = web
         window.center()
-        window.setFrameAutosaveName("Phaseform.MainWindow")
+        window.setFrameAutosaveName("Tap4K.MainWindow")
     }
 
     func open() {

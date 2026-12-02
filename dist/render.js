@@ -111,7 +111,7 @@ export function renderGrid(c, s, t) {
     if (idx > firstSection && points[idx].t > end) break;
     const measure = index.measures[idx];
     const p = points[idx], next = points[idx + 1]?.t ?? Infinity, stop = Math.min(end, next - .01),
-          displayDiv = s.mode === 'practice' ? 1 : s.prefs.div;
+          displayDiv = s.mode === 'practice' ? 2 : s.prefs.div;
     const first = Math.ceil((Math.max(start, idx ? p.t : 0) - p.t) / p.beat * displayDiv - 1e-6),
           last = Math.floor((stop - p.t) / p.beat * displayDiv + 1e-6);
     const step = s.mode === 'practice' ? Math.max(1, p.meter) : 1;
@@ -119,9 +119,8 @@ export function renderGrid(c, s, t) {
       const ms = p.t + j * p.beat / displayDiv, yy = Math.round(y(ms)) + .5;
       if (yy < 0 || yy > hit + 13) continue;
       const beat = j % displayDiv === 0, bar = j % (displayDiv * p.meter) === 0;
-      if (s.mode === 'practice' && !bar) continue;
       g.fillStyle = bar ? (s.mode === 'practice' ? '#34313b' : '#625268') :
-          beat          ? '#453c4c' :
+          s.mode === 'practice' ? '#292630' : beat ? '#453c4c' :
                           '#2d2733';
       g.fillRect(
           left -
@@ -154,13 +153,13 @@ export function renderGrid(c, s, t) {
     const yy = y(n.t), tail = n.end == null ? yy : y(n.end);
     if (tail > hit + 22 || yy < -13) return;
     const lane = s.mode === 'practice' && s.prefs.mirror ? 3 - n.lane : n.lane;
-    const x = left + lane * col + 5, nw = col - 9, color = colors[lane],
+    const x = left + lane * col + 3, nw = col - 6, color = colors[lane],
           head = Math.min(yy, hit + 13), thickness = 15,
           top = head - thickness * .6;
     g.globalAlpha = ghost ? .66 : 1;
     if (n.end != null) {
       g.fillStyle = color + '42';
-      g.fillRect(x + 2, tail, nw - 4, head - tail);
+      g.fillRect(x, tail, nw, head - tail);
       g.fillStyle = color + '8c';
       g.fillRect(x + 2, tail, 2, head - tail);
       g.fillRect(x + nw - 4, tail, 2, head - tail);
@@ -171,7 +170,12 @@ export function renderGrid(c, s, t) {
     g.fillRect(x, top, nw, thickness);
     g.fillStyle = '#ffffff63';
     g.fillRect(x + 2, top + 1, nw - 4, 2);
-    if (s.suggestedAnchors?.has(n.id)) {
+    if (s.suggestedAnchors?.has(n.id + ':end')) {
+      g.strokeStyle = '#ffda85';
+      g.lineWidth = 2;
+      g.strokeRect(x - 2, tail - 5, nw + 4, 11);
+    }
+    if (s.suggestedAnchors?.has(n.id + ':start')) {
       g.strokeStyle = '#ffda85';
       g.lineWidth = 2;
       g.strokeRect(x - 3, top - 3, nw + 6, thickness + 6);
@@ -180,13 +184,15 @@ export function renderGrid(c, s, t) {
     if (n.id === s.selected || s.mode === 'edit' && (s.sectionIds?.size ? s.sectionIds.has(n.id) : inRange)) {
       g.strokeStyle = '#fff';
       g.lineWidth = 1.5;
-      g.strokeRect(x - 2, tail - 8, nw + 4, head - tail + 15)
+      const upper = n.end == null ? top : Math.min(top, tail-thickness*.2);
+      g.strokeRect(x+.75, upper+.75, nw-1.5, top+thickness-upper-1.5)
     }
     g.globalAlpha = 1;
   }
   visitVisibleNotes(index, bottomTime, topTime, n => {
-    if (n.id !== s.ghost?.id) note(n);
+    if (n.id !== s.ghost?.id && !(s.groupPreview && s.sectionIds.has(n.id))) note(n);
   });
+  if (s.groupPreview) for (const n of s.groupPreview) note(n, true);
   if (s.ghost) note(s.ghost, true);
   if (s.running === 'record')
     for (const [lane, ms] of s.pressed) note({lane, t: ms, end: t}, true);
@@ -206,4 +212,22 @@ export function renderGrid(c, s, t) {
     receptorLayout.set(c, {left, width});
   }
   return geo;
+}
+
+export function drawDifficulty(canvas, levels) {
+  const {g, w, h} = surface(canvas);
+  g.clearRect(0, 0, w, h);
+  const peak = levels.reduce((a,b) => Math.max(a,b), 0);
+  if (!peak || !w || !h) return;
+  const columns = Math.max(1, Math.floor(w/4));
+  const cell = Math.min(5,w/columns), rows = Math.floor(h/cell);
+  g.fillStyle = '#c397bd';
+  for (let i=0; i<columns; i++) {
+    const start = Math.floor(i*levels.length/columns), end = Math.max(start+1, Math.floor((i+1)*levels.length/columns));
+    let sum = 0;
+    for (let j=start; j<end; j++) sum += levels[j];
+    const blocks = Math.ceil(rows*sum/((end-start)*peak));
+    for (let j=1; j<=blocks; j++)
+      g.fillRect(Math.floor(i*w/columns),h-j*cell,cell-1,cell-1);
+  }
 }

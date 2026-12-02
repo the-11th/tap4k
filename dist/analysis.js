@@ -60,11 +60,49 @@ export function analyze(samples, sr) {
   const first = timing[0];
   return {
     waveform,
-    points: timing.map(p => ({t: p.t, beat: 60000 / p.bpm, meter: 4})),
+    points: timing.map((p,i) => {
+      const beat = 60000 / p.bpm;
+      const meter = estimateMeter(env, rate, p.t, timing[i+1]?.t ?? length*1000/sr, beat);
+      return {t:p.t, beat, meter:meter ?? 4, meterDetected:meter != null};
+    }),
     bpm: first?.bpm ?? null,
     offset: first?.t ?? 0,
     confidence: first?.confidence ?? 0
   };
+}
+
+// Score repeating accents against held-out bars. Equal-strength clicks and
+// ambiguous patterns leave the existing time signature in place.
+function estimateMeter(envelope, rate, start, end, beat) {
+  const accents = [], radius = Math.min(55,beat*.12)*rate/1000;
+  for (let ms=start; ms<end-beat*.15; ms+=beat) {
+    const center = ms*rate/1000;
+    let peak = 0;
+    for (let i=Math.max(0,Math.floor(center-radius)); i<=Math.min(envelope.length-1,center+radius); i++)
+      peak = Math.max(peak,envelope[i]);
+    accents.push(peak);
+  }
+  const mean = accents.reduce((a,b) => a+b,0)/accents.length;
+  const variance = accents.reduce((sum,v) => sum+(v-mean)**2,0);
+  if (!mean || variance < accents.length*(mean*.08)**2) return null;
+  let best = null, high = .32;
+  for (const meter of [4,3,5,7]) {
+    if (accents.length < meter*4) continue;
+    const sums = [new Float64Array(meter),new Float64Array(meter)];
+    const counts = [new Uint32Array(meter),new Uint32Array(meter)];
+    accents.forEach((v,i) => {
+      const fold = Math.floor(i/meter)%2;
+      sums[fold][i%meter] += v;
+      counts[fold][i%meter]++;
+    });
+    const error = accents.reduce((total,v,i) => {
+      const fold = 1-Math.floor(i/meter)%2;
+      return total + (v-sums[fold][i%meter]/counts[fold][i%meter])**2;
+    },0);
+    const score = 1-error/variance;
+    if (score > high) { best = meter; high = score; }
+  }
+  return best;
 }
 
 // Measure repetition independently in bass, midrange and treble. An alternating

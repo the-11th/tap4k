@@ -365,7 +365,7 @@ import UniformTypeIdentifiers
         _ = try await evaluate("document.querySelector('#resetCrop').click();document.querySelector('#saveCrop').click();return true")
         try await waitFor("!document.querySelector('#dialog').open && document.querySelector('#cover').alt==='02.jpg'")
         _ = try await evaluate("""
-            await window.phaseformSaveBeforeQuit();
+            await window.tap4kSaveBeforeQuit();
             const {restore}=await import('./storage.js');
             const {media}=await restore();
             const jpg=new Uint8Array(await media.artwork.arrayBuffer());
@@ -419,9 +419,9 @@ import UniformTypeIdentifiers
             key('keyup','KeyK');await sleep(360);key('keyup','KeyD');document.querySelector('#record').click();
             document.querySelector('#settings').click();const off=document.querySelector('#universalOffset');
             off.value='34';off.dispatchEvent(new Event('change'));document.querySelector('#closeDialog').click();
-            await window.phaseformSaveBeforeQuit(); return true;
+            await window.tap4kSaveBeforeQuit(); return true;
             """)
-        try await waitFor("document.querySelector('#noteCounts').textContent === '1 tap note · 1 long note'")
+        try await waitFor("document.querySelector('#noteCounts').textContent === '1 single note · 1 held note'")
         _ = try await evaluate("""
             document.querySelector('#exportBtn').click();document.querySelector('#exportFile').click();return true;
             """)
@@ -446,7 +446,7 @@ import UniformTypeIdentifiers
                 throw Error('Export or retained source differs from saved framing');
             // A 1.2 library has chart data but no star value in its song summaries.
             const db=await new Promise((resolve,reject)=>{
-                const req=indexedDB.open('phaseform-studio');
+                const req=indexedDB.open('tap4k-studio');
                 req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
             });
             await new Promise((resolve,reject)=>{
@@ -594,7 +594,7 @@ import UniformTypeIdentifiers
             """)
         try await waitFor("document.querySelector('#trackTitle').textContent==='Tagged song' && !document.querySelector('#dialog').open")
         _ = try await evaluate("""
-            await window.phaseformSaveBeforeQuit();
+            await window.tap4kSaveBeforeQuit();
             const {restore}=await import('./storage.js');
             const {media}=await restore();
             const front=new Uint8Array(await (await fetch('./assets/covers/02.jpg')).arrayBuffer());
@@ -606,7 +606,7 @@ import UniformTypeIdentifiers
         _ = try await evaluate("""
             document.querySelector('#resetCrop').click();
             document.querySelector('#backCrop').click();document.querySelector('#skipCover').click();
-            await window.phaseformSaveBeforeQuit();
+            await window.tap4kSaveBeforeQuit();
             const {media}=await (await import('./storage.js')).restore();
             if(!media.coverEdit.framing.full) throw Error('Cancelled adjustments changed the saved cover');
             return true;
@@ -646,6 +646,19 @@ import UniformTypeIdentifiers
         _ = try await evaluate("""
             const {StudioAudio}=await import('./audio.js');
             const originalSound=StudioAudio.prototype.testBeat;
+            const seek=document.querySelector('#songSeek'), bar=document.querySelector('#rateBar');
+            if([...bar.children].map(b=>b.value).join(',')!=='0.25,0.5,1,1.5,2')throw Error('Playback rates');
+            seek.value='3000';seek.dispatchEvent(new Event('input'));seek.dispatchEvent(new Event('change'));
+            if(document.querySelector('#preciseTime').textContent!=='00:03.000')throw Error('Scrollbar seek');
+            seek.dispatchEvent(new WheelEvent('wheel',{deltaY:20,cancelable:true}));
+            if(document.querySelector('#preciseTime').textContent!=='00:03.100')throw Error('Scrollbar wheel');
+            document.querySelector('#rewind').click();
+            bar.children[1].click();
+            const originalStart=StudioAudio.prototype.start;
+            StudioAudio.prototype.start=function(...args){
+                originalStart.apply(this,args);window.testMixer=this;
+            };
+            window.restoreMixerStart=()=>{StudioAudio.prototype.start=originalStart};
             window.testClicks=[];
             StudioAudio.prototype.testBeat=function(accent, when) {
                 window.testClicks.push({source:this.source,when});
@@ -654,7 +667,13 @@ import UniformTypeIdentifiers
             window.restoreClickSound=()=>{ StudioAudio.prototype.testBeat=originalSound };
             document.querySelector('#testBpm').click();return true;
             """)
-        try await waitFor("window.testClicks.length>=2")
+        try await waitFor("window.testMixer?.source?.playbackRate.value===.5")
+        _ = try await evaluate("""
+            document.querySelector('#rateBar').children[2].click();
+            if(window.testMixer.source.playbackRate.value!==1)throw Error('Playback rate was not applied to live audio');
+            window.testClicks=[];window.restoreMixerStart();return true;
+            """)
+        try await waitFor("(window.tap4kDisplayFrame(),window.testClicks.length>=2)")
         _ = try await evaluate("""
             const click=selector=>document.querySelector(selector).click();
             click('[data-nudge="bpm"][data-step="1"]');click('[data-nudge="offset"][data-step="5"]');
@@ -663,7 +682,7 @@ import UniformTypeIdentifiers
                 throw Error('Timing adjustments interrupted the test');
             window.afterEdits=window.testClicks.length;return true;
             """)
-        try await waitFor("window.testClicks.length>=window.afterEdits+3")
+        try await waitFor("(window.tap4kDisplayFrame(),window.testClicks.length>=window.afterEdits+3)")
         _ = try await evaluate("""
             const ticks=window.testClicks.slice(window.afterEdits);
             if(!ticks.every(t=>t.source===window.testClicks[0].source) ||
@@ -693,7 +712,7 @@ import UniformTypeIdentifiers
                     heard=2500;key('keyup','KeyF');
                     document.querySelector('#record').click();
                 } finally {StudioAudio.prototype.now=previous}
-                await window.phaseformSaveBeforeQuit();
+                await window.tap4kSaveBeforeQuit();
                 const {chart}=await (await import('./storage.js')).restore();
                 const hold=chart.p.notes.find(n=>n.lane===1), tap=chart.p.notes.find(n=>n.lane===2);
                 if(hold?.t!==2000 || hold.end!==2500 || tap?.t!==2000 || tap.end!==null)
@@ -739,11 +758,11 @@ import UniformTypeIdentifiers
                 if(voices.length!==4 || mixer.source!==backing)throw Error('Switching back did not restore mapped hitsounds');
                 get('record').click();
             } finally {Object.assign(proto,saved)}
-            await window.phaseformSaveBeforeQuit();
+            await window.tap4kSaveBeforeQuit();
             const notes=(await restore()).chart.p.notes;
             if(notes.length!==2 || notes[0].lane!==1 || notes[0].t!==2000 || notes[0].end!==2375 || notes[1].t!==8000)
                 throw Error('Overwrite did not replace exactly the traversed passage');
-            get('undo').click();await window.phaseformSaveBeforeQuit();
+            get('undo').click();await window.tap4kSaveBeforeQuit();
             if(JSON.stringify((await restore()).chart.p.notes)!==window.beforeOverwrite)throw Error('Overwrite undo lost the old take');
             get('rewind').click();get('overwrite').click();get('record').click();return true;
             """)
@@ -759,11 +778,11 @@ import UniformTypeIdentifiers
                 window.tap4kDisplayFrame();heard=2100;document.querySelector('#record').click();
                 if(hits)throw Error('Mapped hitsounds leaked into overwrite recording');
             } finally {Object.assign(proto,saved)}
-            await window.phaseformSaveBeforeQuit();
+            await window.tap4kSaveBeforeQuit();
             const {restore}=await import('./storage.js'), remaining=(await restore()).chart.p.notes;
             if(remaining.length!==1 || remaining[0].t!==8000)throw Error('Recorded rest failed to replace old notes');
             document.querySelector('#overwrite').click();document.querySelector('#undo').click();
-            await window.phaseformSaveBeforeQuit();
+            await window.tap4kSaveBeforeQuit();
             if(JSON.stringify((await restore()).chart.p.notes)!==window.beforeOverwrite)throw Error('Rest undo failed');
             return true;
             """)
@@ -837,19 +856,19 @@ import UniformTypeIdentifiers
             event('pointerdown',1700);event('pointermove',2300);event('pointerup',2300);delete wave.setPointerCapture;
             if(document.querySelector('#sectionInfo').textContent!=='2 notes selected') throw Error('Section selection failed');
             document.querySelector('#laterBeat').click();
-            await window.phaseformSaveBeforeQuit();
+            await window.tap4kSaveBeforeQuit();
             const {restore}=await import('./storage.js');
             const check=async(t,end)=>{
                 const notes=(await restore()).chart.p.notes;
                 return notes.find(n=>n.lane===1)?.t===t && notes.find(n=>n.lane===1)?.end===end && notes.find(n=>n.lane===2)?.t===t;
             };
-            if(!await check(2500,3000)) throw Error('Section shift broke the chord or long note');
+            if(!await check(2500,3000)) throw Error('Section shift broke the chord or held note');
             document.querySelector('#rewind').click();document.querySelector('#placeSection').click();
             const grid=document.querySelector('#grid'), box=grid.getBoundingClientRect();
             const {geometry}=await import('./render.js'), {chart}=await restore();
             const g=geometry(grid,{p:chart.p,desktop:true,prefs:{speed:1,rate:1,sv:true}},0);
             grid.dispatchEvent(new PointerEvent('pointerdown',{button:0,bubbles:true,clientX:box.left+g.left+g.col/2,clientY:box.top+g.y(500)}));
-            await window.phaseformSaveBeforeQuit();
+            await window.tap4kSaveBeforeQuit();
             if(!await check(500,1000)) throw Error('Placing selection on a chosen beat failed');
             const align=document.querySelector('#alignSection');
             const key=(key,code,metaKey=false)=>grid.dispatchEvent(new KeyboardEvent('keydown',{key,code,metaKey,bubbles:true}));
@@ -858,7 +877,16 @@ import UniformTypeIdentifiers
             align.click();key('Escape','Escape');
             if(align.getAttribute('aria-pressed')!=='false' || document.querySelector('#sectionInfo').textContent!=='2 notes selected')
                 throw Error('Cancelling alignment lost the selection');
-            align.click();
+            grid.setPointerCapture=()=>{};
+            const dragNote=(type,t)=>grid.dispatchEvent(new PointerEvent(type,{pointerId:17,button:0,bubbles:true,
+                clientX:box.left+g.left+1.5*g.col,clientY:box.top+g.y(t)}));
+            dragNote('pointerdown',500);dragNote('pointermove',750);dragNote('pointerup',750);
+            delete grid.setPointerCapture;await window.tap4kSaveBeforeQuit();
+            if(!await check(750,1250))throw Error('Dragging the held note lost the selected single note');
+            key('z','KeyZ',true);await window.tap4kSaveBeforeQuit();
+            if(!await check(500,1000))throw Error('Undo group drag');
+            key('a','KeyA');
+            if(align.getAttribute('aria-pressed')!=='true')throw Error('A did not arm Align');
             for(let i=0;i<30;i++)key('ArrowRight','ArrowRight');
             const clickLane=(lane,time)=>{
                 const bounds=grid.getBoundingClientRect();
@@ -869,29 +897,34 @@ import UniformTypeIdentifiers
             clickLane(3,8200);
             if(align.getAttribute('aria-pressed')!=='true')throw Error('Clicking empty space consumed the alignment');
             clickLane(0,8200);
-            await window.phaseformSaveBeforeQuit();
+            await window.tap4kSaveBeforeQuit();
             if(!await check(8000,8500) || align.getAttribute('aria-pressed')!=='false')
                 throw Error('Clicking a hold did not align both selected heads to its start');
-            key('z','KeyZ',true);await window.phaseformSaveBeforeQuit();
+            key('z','KeyZ',true);await window.tap4kSaveBeforeQuit();
             if(!await check(500,1000))throw Error('Undo did not restore the aligned selection');
             document.querySelector('#rewind').click();
             const division=document.querySelector('#alignDivision'), apply=document.querySelector('#applyQuantize');
             align.click();division.value='0.25';
             if(apply.textContent!=='Snap selection')throw Error('Quantize selection scope is missing');
-            apply.click();await window.phaseformSaveBeforeQuit();
+            apply.click();await window.tap4kSaveBeforeQuit();
             if(!await check(0,500))throw Error('Whole-note alignment failed');
             key('z','KeyZ',true);
             document.querySelector('#clearSection').click();align.click();
             if(apply.textContent!=='Snap all notes')throw Error('Whole beatmap quantize scope is missing');
-            apply.click();await window.phaseformSaveBeforeQuit();
+            apply.click();await window.tap4kSaveBeforeQuit();
             if(!await check(0,500))throw Error('Whole beatmap alignment failed');
-            key('z','KeyZ',true);await window.phaseformSaveBeforeQuit();
+            key('z','KeyZ',true);await window.tap4kSaveBeforeQuit();
             if(!await check(500,1000))throw Error('Whole beatmap alignment undo failed');
             const toggle=document.querySelector('#suggestAlign'), list=document.querySelector('#suggestionList');
             if(!list.hidden)throw Error('Alignment suggestions should start off');
             grid.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,clientX:box.left+g.left+2.5*g.col,clientY:box.top+g.y(500)}));
             document.querySelector('#noteStart').value='514';document.querySelector('#applyNote').click();
             toggle.click();
+            const tolerance=document.querySelector('#tolerance');
+            const setTolerance=v=>{tolerance.value=v;tolerance.dispatchEvent(new Event('input'))};
+            if(!tolerance.getBoundingClientRect().width)throw Error('Tolerance is hidden');
+            setTolerance(5);if(list.children.length)throw Error('Tolerance is not applied');
+            setTolerance(20);
             const row=list.querySelector('.suggested-chord');
             if(!row || !row.textContent.includes('14 ms') || list.hidden)throw Error('Missed slightly staggered chord');
             const headClick = (lane,time)=>{
@@ -910,19 +943,19 @@ import UniformTypeIdentifiers
                 return false;
             };
             if(!await gold(1,500) || !await gold(2,514))throw Error('Suggested heads were not highlighted automatically');
-            headClick(2,514);await window.phaseformSaveBeforeQuit();
+            headClick(2,514);await window.tap4kSaveBeforeQuit();
             if(!await check(514,1014) || list.children.length || await gold(1,514))throw Error('Grid click did not use the later tap as the exact chord anchor');
             key('z','KeyZ',true);
             if(!await gold(1,500))throw Error('Undo did not restore the automatic highlight');
-            headClick(1,500);await window.phaseformSaveBeforeQuit();
+            headClick(1,500);await window.tap4kSaveBeforeQuit();
             if(!await check(500,1000))throw Error('Grid click did not use the hold head as the anchor');
             key('z','KeyZ',true);
             const restoredRow=list.querySelector('.suggested-chord');
             restoredRow.firstElementChild.click();
-            await window.phaseformSaveBeforeQuit();
+            await window.tap4kSaveBeforeQuit();
             if((await restore()).chart.p.notes.find(n=>n.lane===2).t!==514 || document.querySelector('#sectionInfo').textContent!=='2 notes selected')
                 throw Error('Suggestion preview changed the chart or missed the notes');
-            restoredRow.lastElementChild.click();await window.phaseformSaveBeforeQuit();
+            restoredRow.lastElementChild.click();await window.tap4kSaveBeforeQuit();
             if(!await check(500,1000) || list.children.length)throw Error('Applying suggestion did not resolve the chord');
             key('z','KeyZ',true);
             if(!list.querySelector('.suggested-chord'))throw Error('Undo did not restore the suggestion');
@@ -938,7 +971,7 @@ import UniformTypeIdentifiers
             const key=(key,code,metaKey=false,shiftKey=false)=>document.querySelector('#grid').dispatchEvent(
                 new KeyboardEvent('keydown',{key,code,metaKey,shiftKey,bubbles:true,cancelable:true}));
             const {restore}=await import('./storage.js');
-            const savedNotes=async()=>{await window.phaseformSaveBeforeQuit();return JSON.stringify((await restore()).chart.p.notes)};
+            const savedNotes=async()=>{await window.tap4kSaveBeforeQuit();return JSON.stringify((await restore()).chart.p.notes)};
             const all=await savedNotes();
             for(const del of ['Backspace','Delete']){
                 key(del,del);
@@ -961,7 +994,7 @@ import UniformTypeIdentifiers
         _ = try await evaluate("""
             document.querySelector('#clearSection').click();
             for(let i=0;i<4;i++)document.querySelector('#undo').click();
-            await window.phaseformSaveBeforeQuit();
+            await window.tap4kSaveBeforeQuit();
             const {chart}=await (await import('./storage.js')).restore();
             if(chart.p.notes.length!==1 || chart.p.notes[0].t!==8000) throw Error('Section undo failed');
             return true;
@@ -982,7 +1015,7 @@ import UniformTypeIdentifiers
                 window.dispatchEvent(new KeyboardEvent('keyup',{code:'KeyD',bubbles:true}));
                 StudioAudio.prototype.now=()=>14000; window.tap4kDisplayFrame();
             } finally {StudioAudio.prototype.now=previous}
-            if(document.querySelector('#finalGrade')?.textContent!=='SS') throw Error('Skipping changed long-note scoring');
+            if(document.querySelector('#finalGrade')?.textContent!=='SS') throw Error('Skipping changed held-note scoring');
             return true;
             """)
         _ = try await evaluate("""
