@@ -230,6 +230,18 @@ import UniformTypeIdentifiers
             """)
         try await snapshot("cover-picker")
         _ = try await evaluate("document.querySelector('#chooseCoverFile').click();return true")
+        try await waitFor("!!document.querySelector('#cropSurface')")
+        _ = try await evaluate("""
+            const previews=[...document.querySelectorAll('.crop-previews canvas')];
+            const before=previews.map(canvas=>canvas.toDataURL());
+            const zoom=document.querySelector('#cropZoom');zoom.value='1.75';zoom.dispatchEvent(new Event('input'));
+            document.querySelector('#cropSurface').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft'}));
+            if(previews.length!==3 || previews.some((canvas,i)=>canvas.toDataURL()===before[i]))
+                throw Error('Cover previews did not update after framing');
+            return true;
+            """)
+        try await snapshot("cover-framing")
+        _ = try await evaluate("document.querySelector('#resetCrop').click();document.querySelector('#saveCrop').click();return true")
         try await waitFor("!document.querySelector('#dialog').open && document.querySelector('#cover').alt==='02.jpg'")
         _ = try await evaluate("""
             await window.phaseformSaveBeforeQuit();
@@ -257,6 +269,14 @@ import UniformTypeIdentifiers
         try await waitFor("!document.querySelector('#dialog').open && document.querySelector('#cover').alt==='Signal Bloom'")
         _ = try await evaluate("document.querySelector('#editorCover').click();return true")
         _ = try await evaluate("document.querySelector('#chooseCoverFile').click();return true")
+        try await waitFor("!!document.querySelector('#cropSurface')")
+        _ = try await evaluate("""
+            const stage=document.querySelector('#cropSurface');
+            stage.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}));
+            if(stage.width!==2 || stage.getContext('2d').getImageData(1,0,1,1).data[3]!==0)
+                throw Error('Repositioned PNG preview used the wrong pixels');
+            document.querySelector('#saveCrop').click();return true;
+            """)
         try await waitFor("!document.querySelector('#dialog').open && document.querySelector('#cover').alt==='custom-cover.png'")
         try await waitFor("document.querySelector('#trackTitle').textContent === 'Offline check'")
         _ = try await evaluate("""
@@ -297,8 +317,12 @@ import UniformTypeIdentifiers
             const osu=await zip.file(Object.keys(zip.files).find(n=>n.endsWith('.osu'))).async('string');
             if (!zip.file('Offline check.mp3') || !osu.includes(',128,') || !osu.includes('[TimingPoints]')) throw Error('Invalid export');
             if(!zip.file('tap4k-cover.png') || zip.file('tap4k-cover.jpg') || !osu.includes('0,0,"tap4k-cover.png",0,0')) throw Error('Song cover missing from beatmap export');
-            if(await zip.file('tap4k-cover.png').async('base64')!==originalCover)
-                throw Error('Export changed the original PNG bytes');
+            const {restore}=await import('./storage.js');
+            const {media}=await restore();
+            const toBase64=async blob=>btoa(String.fromCharCode(...new Uint8Array(await blob.arrayBuffer())));
+            if(await zip.file('tap4k-cover.png').async('base64')!==await toBase64(media.artwork) ||
+               await toBase64(media.coverEdit.source)!==originalCover || await toBase64(media.artwork)===originalCover)
+                throw Error('Export or retained source differs from saved framing');
             // A 1.2 library has chart data but no star value in its song summaries.
             const db=await new Promise((resolve,reject)=>{
                 const req=indexedDB.open('phaseform-studio');
@@ -331,7 +355,7 @@ import UniformTypeIdentifiers
             await hero.decode();
             const canvas=document.createElement('canvas');canvas.width=3;canvas.height=2;
             const ctx=canvas.getContext('2d');ctx.drawImage(hero,0,0);
-            if(!hero.src.startsWith('blob:') || hero.naturalWidth!==3 || ctx.getImageData(1,0,1,1).data[3]!==0) throw Error('Imported cover did not survive reload');
+            if(!hero.src.startsWith('blob:') || hero.naturalWidth!==2 || ctx.getImageData(1,0,1,1).data[3]!==0) throw Error('Imported cover did not survive reload');
             if(document.querySelectorAll('.song-row').length!==4 || document.querySelector('#selectTitle').textContent!=='Offline check') throw Error('Library did not persist the selected import');
             document.querySelector('#dockPlay').click();
             document.querySelector('#songPlay').click();return true;
@@ -424,6 +448,45 @@ import UniformTypeIdentifiers
             document.querySelector('#closeDialog').click();return true;
             """)
         try await snapshot("song-personal-bests")
+        _ = try await evaluate("""
+            const mp3=await (await fetch('./assets/violet-horizon.mp3')).arrayBuffer();
+            const frame=async (path,type)=>{
+                const bytes=new Uint8Array(await (await fetch(path)).arrayBuffer());
+                const contents=new Blob([new Uint8Array([0]),'image/jpeg',new Uint8Array([0,type,0]),bytes]);
+                const size=new DataView(new ArrayBuffer(4));size.setUint32(0,contents.size);
+                return new Blob(['APIC',size.buffer,new Uint8Array(2),contents]);
+            };
+            const pictures=new Blob([await frame('./assets/covers/01.jpg',4),await frame('./assets/covers/02.jpg',3)]);
+            const size=pictures.size;
+            const header=new Uint8Array([73,68,51,3,0,0,(size>>>21)&127,(size>>>14)&127,(size>>>7)&127,size&127]);
+            const audio=new Uint8Array(mp3);
+            const start=audio[0]===73 && audio[1]===68 && audio[2]===51 ?
+                10 + (((audio[6]*128+audio[7])*128+audio[8])*128+audio[9]) : 0;
+            const file=new File([header,pictures,audio.subarray(start)],'Tagged song.mp3',{type:'audio/mpeg'});
+            const dt=new DataTransfer();dt.items.add(file);
+            const input=document.querySelector('#audioInput');input.files=dt.files;input.dispatchEvent(new Event('change'));
+            return true;
+            """)
+        try await waitFor("document.querySelector('#trackTitle').textContent==='Tagged song' && !document.querySelector('#dialog').open")
+        _ = try await evaluate("""
+            await window.phaseformSaveBeforeQuit();
+            const {restore}=await import('./storage.js');
+            const {media}=await restore();
+            const front=new Uint8Array(await (await fetch('./assets/covers/02.jpg')).arrayBuffer());
+            const actual=new Uint8Array(await media.artwork.arrayBuffer());
+            if(actual.length!==front.length || !front.every((b,i)=>b===actual[i])) throw Error('Front cover was not used by default');
+            document.querySelector('#editorCover').click();document.querySelector('#adjustCover').click();return true;
+            """)
+        try await waitFor("document.querySelector('#cropMode')?.value==='full'")
+        _ = try await evaluate("""
+            document.querySelector('#resetCrop').click();
+            document.querySelector('#backCrop').click();document.querySelector('#skipCover').click();
+            await window.phaseformSaveBeforeQuit();
+            const {media}=await (await import('./storage.js')).restore();
+            if(!media.coverEdit.framing.full) throw Error('Cancelled adjustments changed the saved cover');
+            return true;
+            """)
+        print("Verified embedded front-cover selection, framing, previews, PNG persistence and export.")
         print("Verified song search, bundled charts, library persistence, in-game controls, exclusive Play and Edit modes, pause/resume/retry, bundled demo, MP3 analysis, DFJK tap and hold recording, native file export, autosave, calibration preference and gameplay.")
     }
 }

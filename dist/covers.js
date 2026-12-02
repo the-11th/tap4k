@@ -65,15 +65,5 @@ export async function readCoverImage(file) {
   const jpeg = header[0] === 255 && header[1] === 216 && header[2] === 255;
   if (!png && !jpeg) throw Error('Choose a JPG or PNG image.');
   // Own the bytes after the native file chooser releases access to the file.
-  const blob = new Blob([bytes], {type: png ? 'image/png' : 'image/jpeg'});
-  const preview = new Image(), url = URL.createObjectURL(blob);
-  try {
-    preview.src = url;
-    await preview.decode();
-  } catch {
-    throw Error('This image could not be opened. Choose another JPG or PNG.');
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-  return blob;
+  return new Blob([bytes], {type: png ? 'image/png' : 'image/jpeg'});
 }

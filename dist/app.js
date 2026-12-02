@@ -2,6 +2,8 @@ import {clamp, id, section, snap, collision, recorded, fmt, grade, maniaRank, hi
 import {loadMediaAssets, sampleNames, waveFile} from './samples.js';
 import {icons} from './icons.js';
 import {coverTitles, coverPath, coverFilename, readCoverImage} from './covers.js';
+import {decodeCover, editCoverCrop} from './cover-crop.js';
+import {embeddedMp3Cover} from './mp3-cover.js';
 import {HitErrorMeter} from './meter.js';
 import {FrameClock} from './frame-clock.js';
 import {invalidateChart} from './chart-index.js';
@@ -1268,7 +1270,7 @@ function chooseSongCover() {
       coverTitles.map((name, i) => '<button type="button" data-cover="' + i + '"><img loading="lazy" src="' +
           coverPath(i) + '" alt=""><span>' + esc(name) + '</span></button>').join('') +
       '</div><p id="coverError" role="status" hidden></p><div class="cover-actions">' +
-      '<input id="customCover" type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" hidden>' +
+      '<button class="btn" id="adjustCover" type="button">Adjust current cover</button><input id="customCover" type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" hidden>' +
       '<button class="btn bright" id="chooseCoverFile">Choose image…</button>' +
       '<button class="btn" id="skipCover">Keep current cover</button></div>');
   $('skipCover').onclick = () => dialog.close();
@@ -1276,44 +1278,61 @@ function chooseSongCover() {
   let selection = 0;
   const errorLabel = $('coverError'), input = $('customCover');
   $('chooseCoverFile').onclick = () => input.click();
-  input.onchange = () => {
-    const file = input.files[0];
-    input.value = '';
-    if (file) applyCover(readCoverImage(file), file.name);
+  const current = () => media === target && s.p === project;
+  const picked = request => dialog.open && library.isConnected && current() && request === selection;
+  const showError = error => {
+    errorLabel.textContent = error.message || 'Cover artwork could not be opened.';
+    errorLabel.hidden = false;
   };
-  library.onclick = event => {
-    const button = event.target.closest('button[data-cover]');
-    if (!button) return;
-    const index = Number(button.dataset.cover);
-    applyCover(fetch(coverPath(index)).then(response => {
-      if (!response.ok) throw Error('Cover artwork could not be opened.');
-      return response.blob();
-    }), coverTitles[index]);
-  };
-  async function applyCover(image, title) {
+  function saveCover(blob, title, edit) {
+    if (!current()) return;
+    target.artwork = blob;
+    if (edit) target.coverEdit = edit;
+    else delete target.coverEdit;
+    project.sections ??= {};
+    const events = project.sections.Events || [];
+    project.sections.Events = ['0,0,"' + coverFilename(blob) + '",0,0', ...events.filter(line =>
+      !/^\s*(?:0|Background)\s*,/i.test(line))];
+    if (assets.cover) URL.revokeObjectURL(assets.cover);
+    assets.cover = URL.createObjectURL(blob);
+    $('cover').src = assets.cover;
+    $('cover').alt = title;
+    schedule(true);
+    dialog.close();
+  }
+  async function frameCover(source, title, saved) {
     const request = ++selection;
     errorLabel.hidden = true;
     try {
-      const blob = await image;
-      if (!dialog.open || !library.isConnected || request !== selection || media !== target || s.p !== project) return;
-      target.artwork = blob;
-      project.sections ??= {};
-      const events = project.sections.Events || [];
-      project.sections.Events = ['0,0,"' + coverFilename(blob) + '",0,0', ...events.filter(line =>
-        !/^\s*(?:0|Background)\s*,/i.test(line))];
-      if (assets.cover) URL.revokeObjectURL(assets.cover);
-      assets.cover = URL.createObjectURL(blob);
-      $('cover').src = assets.cover;
-      $('cover').alt = title;
-      schedule(true);
-      dialog.close();
-    } catch (error) {
-      if (request === selection && library.isConnected && dialog.open) {
-        errorLabel.textContent = error.message || 'Cover artwork could not be opened.';
-        errorLabel.hidden = false;
-      }
-    }
+      const original = await source, image = await decodeCover(original);
+      if (!picked(request)) return;
+      editCoverCrop({modal, image, original, saved, project, onBack: chooseSongCover,
+        onSave: (artwork, framing) => saveCover(artwork, title, {
+          name:title, framing, source:artwork === original ? undefined : original
+        })
+      });
+    } catch (error) { if (picked(request)) showError(error) }
   }
+  $('adjustCover').hidden = !(target.artwork instanceof Blob);
+  $('adjustCover').onclick = () => frameCover(target.coverEdit?.source || target.artwork,
+      target.coverEdit?.name || 'Song cover', target.coverEdit?.framing || {full:true});
+  input.onchange = () => {
+    const file = input.files[0];
+    input.value = '';
+    if (file) frameCover(readCoverImage(file), file.name);
+  };
+  library.onclick = async event => {
+    const button = event.target.closest('button[data-cover]');
+    if (!button) return;
+    const index = Number(button.dataset.cover), request = ++selection;
+    errorLabel.hidden = true;
+    try {
+      const response = await fetch(coverPath(index));
+      if (!response.ok) throw Error('Cover artwork could not be opened.');
+      const blob = await response.blob();
+      if (picked(request)) saveCover(blob, coverTitles[index]);
+    } catch (error) { if (picked(request)) showError(error) }
+  };
 }
 $('editorCover').onclick = chooseSongCover;
 async function doImport(files) {
@@ -1331,7 +1350,15 @@ async function doImport(files) {
     $('saveText').textContent = 'Analyzing beats…';
     if (detect) msg('Detecting BPM and tempo changes…');
     const result = await analyzeBuffer(b);
-    if (detect && result.points.length) p.points = result.points;
+    if (detect) {
+      if (result.points.length) p.points = result.points;
+      const cover = await embeddedMp3Cover(m.blob);
+      if (cover) {
+        m.artwork = cover;
+        m.coverEdit = {name:'Embedded cover', framing:{full:true}};
+        p.sections = {Events:['0,0,"' + coverFilename(cover) + '",0,0']};
+      }
+    }
     await prepareAssets(m, p);
     library?.hide();
     setProject(p, m, b, result.waveform, 0, detect || !desktop ? 'edit' : s.mode);
@@ -1342,7 +1369,7 @@ async function doImport(files) {
                           (result.points.length === 1 ? '' : 's') + '.' :
                       'No clear beat detected. Set the BPM and beatmap offset in Timing.') :
                  'Beatmap imported.');
-    if (detect) chooseSongCover();
+    if (detect && !m.artwork) chooseSongCover();
   } catch (e) {
     $('saveText').textContent = prev;
     msg(e.message || 'Could not import this file.')

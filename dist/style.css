@@ -65,3 +65,28 @@ dialog:has(.cover-library) {width:min(780px,calc(100vw - 32px))}
 .cover-library button:hover img,.cover-library button:focus-visible img {outline:2px solid var(--pink);outline-offset:1px}
 .cover-library span {font-size:12px}
 .cover-actions {display:flex;gap:10px;justify-content:space-between;margin-top:12px}
+
+.select-backdrop,.select-wash {position:absolute;inset:0;width:100%;height:100%;z-index:-1;object-fit:cover;pointer-events:none}
+.select-backdrop {opacity:.57;object-position:50% 40%;filter:saturate(.83)}
+.select-wash {background:linear-gradient(92deg,#1b162aaa 2%,#1b162a70 34%,#221d35a6 64%,#171321bf),linear-gradient(0deg,#14121cf5 0%,#14121c66 48%,#13101ca1)}
+
+dialog:has(.crop-editor) {width:min(860px,calc(100vw - 32px))}
+.crop-editor {display:grid;grid-template-columns:1fr 1.15fr;align-items:start;gap:24px}
+.crop-controls,.crop-previews {display:grid;gap:10px;min-width:0}
+.crop-previews {gap:18px}
+.crop-frame {aspect-ratio:1;min-width:0;background:repeating-conic-gradient(#312d38 0 25%,#28242e 0 50%) 0 0/16px 16px}
+#cropSurface {width:100%;height:100%;object-fit:contain;touch-action:none;display:block}
+.crop-editor figcaption,.crop-editor label,.crop-options button {font:600 13px var(--ui);color:var(--text)}
+.crop-editor figure {margin:0}
+.crop-editor figcaption {margin-bottom:6px}
+.crop-options,.crop-zoom {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.crop-options select {width:auto;margin-left:4px}
+.crop-zoom input {flex:1;min-width:50px;accent-color:var(--pink)}
+.crop-zoom output {font:12px var(--mono);min-width:4ch}
+.crop-controls small {color:var(--muted);font-size:12px}
+.crop-row {pointer-events:none;--overhang:0px}
+.crop-scene {position:relative;isolation:isolate;overflow:hidden;background:#16121f;aspect-ratio:var(--scene-ratio,1.6);border-radius:4px}
+.crop-scene-song {position:absolute;left:5%;top:50%;transform:translateY(-50%);display:grid;gap:3px;width:44%;color:white}
+.crop-scene-song canvas {width:min(75%,13vh);aspect-ratio:1;object-fit:cover;border-radius:2px;background:#24202c}
+.crop-scene-song strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 clamp(12px,1.6vw,20px)/1.1 "Orbitron digits","Figtree",var(--ui)}
+@media(max-width:570px){.crop-editor{grid-template-columns:1fr}.crop-frame{width:min(100%,250px);margin:auto}}
