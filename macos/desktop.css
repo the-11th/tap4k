@@ -34,7 +34,7 @@ button:not(.keyrow button),kbd,.track,.panelhead,.stage {user-select:none;-webki
 .practice .judgement {bottom:27%;z-index:1}
 .practice .judgement #feedback {font:750 clamp(24px,3vw,42px)/1.15 var(--mono);letter-spacing:-.045em}
 .practice .judgement #combo {font:600 22px var(--mono);color:#f0e7f3}
-.practice .keyrow {height:37px;bottom:2px}
+.practice .keyrow {height:55.5px;bottom:2px}
 body:not(.practice) .desktop-controls {display:none}
 body:not(.practice) .transport .desktop-help {margin-left:5px;font-size:12px;color:var(--muted)}
 dialog:has(#retry) {background:#1c181f;border-color:#675066;border-radius:10px}
@@ -131,3 +131,12 @@ body.mapping .import-play,body:not(.mapping) .import-edit {display:none}
 button.btn,button.optionButton {border:0;border-radius:14px 5px 14px 5px}
 button.optionButton {background:linear-gradient(110deg,#39303f,#25212d)}
 button.tool,button.iconBtn {border:0;border-radius:50%}
+
+#songScores {padding:0 6px;color:#f4daea}
+.score-map {font-weight:650}
+.local-play {padding:10px 0;border-top:1px solid var(--line)}
+.local-play summary {cursor:pointer;font:14px var(--mono)}
+.local-play summary time {color:var(--muted)}
+.local-play summary b,.local-play summary span {margin-inline-start:10px}
+.local-play p {font-size:13px;margin:9px 0;color:var(--muted)}
+#scoreList {max-height:55vh;overflow:auto}

@@ -3,9 +3,13 @@ import {beatmapTime} from './offset.js';
 const clickKits = {
   'Porcelain': {pitch: 1220, decay: .007, ring: 2.27, bass: 470, noise: .15},
   'Soft Pop': {pitch: 890, decay: .009, ring: 1.78, bass: 330, noise: .08},
+  'Maple Block': {pitch: 680, decay: .012, ring: 2.62, bass: 205, noise: .09},
+  'Switch Click': {pitch: 2150, decay: .003, ring: 1.46, bass: 720, noise: .45},
+  'Muted Bell': {pitch: 1510, decay: .015, ring: 3.83, bass: 550, noise: .025},
   'Dry Tick': {pitch: 1680, decay: .0045, ring: 2.71, bass: 590, noise: .28}
 };
-export const hitsoundKits = [...Object.keys(clickKits), 'Soft', 'Rim', 'Glass'];
+export const synthesizedKits = [...Object.keys(clickKits), 'Soft', 'Rim', 'Glass'];
+export const hitsoundKits = ['WhiteCat', ...synthesizedKits];
 
 export class StudioAudio {
   constructor(context = new AudioContext({latencyHint: 'interactive'})) {
@@ -17,6 +21,11 @@ export class StudioAudio {
     this.bank = new Map();
     this.samples = new Set();
     this.universalOffset = 0
+  }
+  async loadWhiteCat() {
+    const response = await fetch('./assets/whitecat-hitnormal.wav');
+    if (!response.ok) throw Error('WhiteCat hitsound could not be loaded.');
+    this.whiteCat = await this.ctx.decodeAudioData(await response.arrayBuffer());
   }
   async unlock() {
     await this.ctx.resume()
@@ -80,6 +89,10 @@ export class StudioAudio {
     return Math.max(time, eventClock + this.universalOffset / 1000);
   }
   kitBuffer(kit, downbeat = false) {
+    if (kit === 'WhiteCat') {
+      if (!this.whiteCat) throw Error('WhiteCat hitsound is unavailable.');
+      return this.whiteCat;
+    }
     const key = kit + (downbeat ? '1' : '0');
     let buf = this.bank.get(key);
     if (!buf) {

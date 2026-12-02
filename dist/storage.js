@@ -3,11 +3,15 @@ import {maniaStars} from './difficulty.js';
 let opening;
 function db() {
   return opening ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open('phaseform-studio', 2);
+    const request = indexedDB.open('phaseform-studio', 3);
     request.onupgradeneeded = () => {
       const database = request.result;
       for (const store of ['studio', 'charts', 'media', 'songs'])
         if (!database.objectStoreNames.contains(store)) database.createObjectStore(store);
+      if (!database.objectStoreNames.contains('plays')) {
+        const plays = database.createObjectStore('plays', {keyPath:'id'});
+        plays.createIndex('song', 'songKey');
+      }
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -63,4 +67,16 @@ export async function persist(chart, media, summary) {
   studio.delete('chart');
   studio.delete('media');
   await completion(tx);
+}
+
+export async function savePlay(play) {
+  const tx = (await db()).transaction('plays', 'readwrite');
+  tx.objectStore('plays').put(play);
+  await completion(tx);
+}
+export async function playsForSong(songKey) {
+  const tx = (await db()).transaction('plays');
+  const request = tx.objectStore('plays').index('song').getAll(songKey);
+  await completion(tx);
+  return request.result.sort((a, b) => b.playedAt - a.playedAt);
 }

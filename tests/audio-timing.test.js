@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {StudioAudio, hitsoundKits} from '../dist/audio.js';
+import {StudioAudio, synthesizedKits} from '../dist/audio.js';
 
 // Record the actual Web Audio start(when, offset) calls from the production mixer.
 function mixer(shift) {
@@ -71,7 +71,7 @@ test('negative calibration keeps the first sample, advances scheduled audio and 
 test('short percussive kits have distinct, finite signals suitable for dense chords', () => {
   const {audio}=mixer(0);
   const signatures = new Set();
-  for (const kit of hitsoundKits) {
+  for (const kit of synthesizedKits) {
     const buffer = audio.kitBuffer(kit), samples = buffer.getChannelData(0);
     const peak = samples.reduce((peak,value) => Math.max(Math.abs(value),peak),0);
     assert.ok(buffer.duration<=.1 && peak>.1 && peak<=1,kit);
@@ -80,5 +80,5 @@ test('short percussive kits have distinct, finite signals suitable for dense cho
     assert.equal(buffer,audio.kitBuffer(kit));
     signatures.add([...samples.slice(20,24)].join(','));
   }
-  assert.equal(signatures.size,hitsoundKits.length);
+  assert.equal(signatures.size,synthesizedKits.length);
 });

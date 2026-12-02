@@ -11,7 +11,7 @@ import {createPauseScreen} from './pause.js';
 import {maniaStars} from './difficulty.js';
 import {SongSelect} from './library.js';
 import {bundledSongs, songSummary, waveformPeaks} from './songs.js';
-import {restore, persist, listSongs} from './storage.js';
+import {restore, persist, listSongs, savePlay, playsForSong} from './storage.js';
 import {stageImport, packageMap, download, safeName} from './io.js';
 const $ = id => document.getElementById(id), grid = $('grid'), wave = $('wave'),
       dialog = $('dialog');
@@ -29,7 +29,8 @@ const defaults = {
   div: 4,
   speed: 1,
   skin: 'Orchid',
-  kit: 'Porcelain',
+  kit: 'WhiteCat',
+  hitsoundKitVersion: 1,
   music: .68,
   hits: .48,
   threshold: 195,
@@ -45,6 +46,7 @@ let prefs = {...defaults};
 try {
   const saved = JSON.parse(localStorage.getItem('phaseform-prefs') || '{}');
   Object.assign(prefs, saved, {universalOffset: savedOffset(saved)});
+  if (!saved.hitsoundKitVersion && saved.kit === 'Porcelain') prefs.kit = 'WhiteCat';
   delete prefs.calibration;
 } catch {
 }
@@ -67,6 +69,7 @@ const s = {
 let sound, buffer, media,
     history = [], future = [], drag = null, saveTimer, saveRev = 0, mediaDirty = false, busy = true,
     initial = true, saveChain = Promise.resolve(), dirty = false, toastTimer, starting = false;
+let pendingPlay = Promise.resolve();
 let assets = {samples: new Map()}, lastChord = null;
 const keyStamps = new Map();
 const keyboardDown = new Set();
@@ -329,6 +332,7 @@ function initRun(start) {
   const lanes = labels.map(
       (_, l) => s.p.notes.filter(n => n.lane === l && n.t >= start - 2).sort((a, b) => a.t - b.t));
   run = {
+    id: id(),
     lanes,
     missWindow: hitWindows(s.p.od)[5],
     total: lanes.flat().reduce((sum, n) => sum + (n.end == null ? 1 : 2), 0),
@@ -561,13 +565,49 @@ function mode(m) {
   s.selected = null;
   refresh()
 }
+function judgementRows(counts) {
+  return ['MAX', '300', '200', '100', '50', 'MISS'].map(g =>
+    '<div class="resultCell"><small>' + g + '</small><strong>' + (counts[g] || 0) + '</strong></div>'
+  ).join('');
+}
+async function showLocalScores() {
+  const song = library.entries.find(entry => entry.key === library.selected);
+  if (!song) return;
+  const title = '<p class="score-map">' + esc(song.title) + '</p>';
+  modal('Local scores', title + '<p id="scoreList">Loading scores…</p>');
+  const list = $('scoreList');
+  try {
+    await pendingPlay;
+    const plays = await playsForSong(song.key);
+    if (!list.isConnected || !dialog.open) return;
+    if (!plays.length) {
+      list.textContent = 'No completed plays for this beatmap yet.';
+      return;
+    }
+    list.outerHTML = '<div id="scoreList">' + plays.map((play, i) => {
+      const accuracy = play.accuracy == null ? '—' : play.accuracy.toFixed(2) + '%';
+      const date = new Date(play.playedAt).toLocaleString(undefined, {dateStyle:'medium', timeStyle:'short'});
+      const settings = [play.difficulty, play.rate + '×', play.mirror && 'Mirror',
+                        play.start > 0 && 'From ' + fmt(play.start)].filter(Boolean);
+      return '<details class="local-play"' + (i === 0 ? ' open' : '') + '><summary><time>' +
+          esc(date) + '</time><b>' + play.score.toLocaleString() + ' pts</b><span>' + accuracy +
+          '</span></summary><p>' + esc(settings.join(' · ')) + ' · Max combo ' + play.maxCombo +
+          '×</p><div class="resultsGrid">' + judgementRows(play.counts) + '</div></details>';
+    }).join('') + '</div>';
+  } catch {
+    list.textContent = 'Local scores could not be loaded.';
+  }
+}
 function showResults() {
   const accuracy = score.count ? (100 * score.sum / (300 * score.count)).toFixed(2) + '%' : '—';
-  const rows = ['MAX', '300', '200', '100', '50', 'MISS']
-                   .map(
-                       g => '<div class="resultCell"><small>' + g + '</small><strong>' +
-                           (score.counts[g] || 0) + '</strong></div>')
-                   .join('');
+  const play = {
+    id: run.id, songKey: s.p.libraryKey, playedAt: Date.now(), difficulty: s.p.version,
+    rate: prefs.rate, mirror: prefs.mirror, start: s.playFrom, score: score.score,
+    accuracy: score.count ? 100 * score.sum / (300 * score.count) : null,
+    maxCombo: score.maxCombo, counts: {...score.counts}
+  };
+  pendingPlay = savePlay(play).catch(() => msg('This score could not be saved locally.'));
+  const rows = judgementRows(play.counts);
   modal(
       'Results',
       '<div class="resultHead"><strong>' + accuracy +
@@ -853,7 +893,7 @@ function showSettings(tab = 'audio') {
                     '<input class="range" id="' + k +
                     '" type="range" min="0" max="1" step=".01" value="' + prefs[k] + '"></label>')
             .join('') +
-        '<div class="row">' + select('kit', 'Hitsound', hitsoundKits) +
+        '<div class="row">' + select('kit', 'Hitsound', hitsoundKits.filter(kit => kit !== 'WhiteCat' || sound?.whiteCat)) +
         '<button class="btn" id="previewSound">Preview</button></div>';
   } else if (tab === 'gameplay') {
     body = '<div class="row">' + select('skin', 'Note skin', Object.keys(palettes)) +
@@ -1544,12 +1584,13 @@ if (desktop) {
   library = new SongSelect(openLibrarySong, previewLibrarySong, stopSongPreview);
   $('gameDock').hidden=false;
   $('dockSongs').onclick=showSongSelect;
+  $('songScores').onclick=showLocalScores;
   for(const [dock,id] of [['dockPlay','playTab'],['dockEdit','editorTab'],['dockSettings','settings'],['dockImport','importBtn'],['dockExport','exportBtn']])
     $(dock).onclick=()=>$(id).click();
   window.phaseformSaveBeforeQuit = async () => {
     blur();
     flush();
-    await saveChain;
+    await Promise.all([saveChain, pendingPlay]);
     if ($('saveText').textContent === 'Export to save') throw Error('Export the beatmap to keep a copy.');
   };
 }
@@ -1562,6 +1603,12 @@ refresh();
 frameClock.requestFallback();
 async function boot() {
   try {
+    try {
+      await audio().loadWhiteCat();
+    } catch {
+      if (prefs.kit === 'WhiteCat') prefs.kit = 'Porcelain';
+      msg('WhiteCat audio unavailable. Using the built-in hitsounds.');
+    }
     let cached;
     try {
       cached = await restore()

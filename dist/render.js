@@ -57,8 +57,10 @@ export function waveform(c, peaks, t, duration, points = []) {
 }
 export function geometry(c, s, t) {
   const w = c.clientWidth, h = c.clientHeight,
-        width = Math.round((s.desktop && s.mode === 'practice' ? Math.min(420, h*.55, w*.38) : Math.min(430,w*(w<470?.72:.56))) / 4)*4,
-        left = Math.floor((w - width) / 2), hit = h - 47,
+        playing = s.mode === 'practice',
+        baseWidth = s.desktop && playing ? Math.min(420, h*.55, w*.38) : Math.min(430,w*(w<470?.72:.56)),
+        width = Math.round(baseWidth / 4) * 4 * (playing ? .8 : 1),
+        left = Math.floor((w - width) / 2), hit = h - 47 - (playing ? (s.desktop ? 18.5 : 17.5) : 0),
         rate = s.mode === 'practice' ? (s.prefs.rate || 1) : 1,
         scale = Math.max(1, h - 55) / (s.mode === 'practice' ? 1350 : 3300) * s.prefs.speed / rate,
         segments = s.mode === 'practice' && s.prefs.sv ? chartIndex(s.p).segments : null,
@@ -145,7 +147,8 @@ export function renderGrid(c, s, t) {
     if (tail > hit + 22 || yy < -13) return;
     const lane = s.mode === 'practice' && s.prefs.mirror ? 3 - n.lane : n.lane;
     const x = left + lane * col + 5, nw = col - 9, color = colors[lane],
-          head = Math.min(yy, hit + 13);
+          head = Math.min(yy, hit + 13), thickness = s.mode === 'practice' ? 15 : 10,
+          top = head - thickness * .6;
     g.globalAlpha = ghost ? .66 : 1;
     if (n.end != null) {
       g.fillStyle = color + '42';
@@ -154,14 +157,12 @@ export function renderGrid(c, s, t) {
       g.fillRect(x + 2, tail, 2, head - tail);
       g.fillRect(x + nw - 4, tail, 2, head - tail);
       g.fillStyle = color;
-      g.fillRect(x, tail - 2, nw, 5)
+      g.fillRect(x, tail - thickness * .2, nw, thickness / 2)
     }
-    g.fillStyle = color + '25';
-    g.fillRect(x, head - 6, nw, 10);
     g.fillStyle = color;
-    g.fillRect(x, head - 6, nw, 10);
+    g.fillRect(x, top, nw, thickness);
     g.fillStyle = '#ffffff63';
-    g.fillRect(x + 2, head - 5, nw - 4, 2);
+    g.fillRect(x + 2, top + 1, nw - 4, 2);
     if (n.id === s.selected) {
       g.strokeStyle = '#fff';
       g.lineWidth = 1.5;

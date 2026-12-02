@@ -221,7 +221,7 @@ import WebKit
             if (!zip.file('Offline check.mp3') || !osu.includes(',128,') || !osu.includes('[TimingPoints]')) throw Error('Invalid export');
             // A 1.2 library has chart data but no star value in its song summaries.
             const db=await new Promise((resolve,reject)=>{
-                const req=indexedDB.open('phaseform-studio',2);
+                const req=indexedDB.open('phaseform-studio');
                 req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
             });
             await new Promise((resolve,reject)=>{
@@ -262,6 +262,49 @@ import WebKit
             document.querySelector('#pauseResume').click();return true;
             """)
         try await waitFor("document.body.classList.contains('playing') && !document.querySelector('#pauseScreen').open")
+        _ = try await evaluate("""
+            const {playsForSong}=await import('./storage.js');
+            if ((await playsForSong('violet-horizon')).length) throw Error('Abandoned play was recorded');
+            const {StudioAudio}=await import('./audio.js');
+            const mixer=new StudioAudio(new OfflineAudioContext(2,44100,44100));
+            await mixer.loadWhiteCat();
+            const sample=mixer.kitBuffer('WhiteCat');
+            if(sample.numberOfChannels!==2 || Math.abs(sample.duration-5868/44100)>.0001)
+                throw Error('WhiteCat hitnormal sample did not decode');
+            const keys=document.querySelector('#keyrow').getBoundingClientRect();
+            const grid=document.querySelector('#grid');
+            const expected=.8*4*Math.round(Math.min(420,grid.clientHeight*.55,grid.clientWidth*.38)/4);
+            if(Math.abs(keys.width-expected)>.1 || keys.height!==55.5) throw Error('Gameplay receptor size changed');
+            const previous=StudioAudio.prototype.now;
+            try {
+                StudioAudio.prototype.now=()=>120000;
+                window.tap4kDisplayFrame();
+            } finally { StudioAudio.prototype.now=previous }
+            return true;
+            """)
+        try await waitFor("document.querySelector('#resultSongs') && document.querySelector('#dialog').open")
+        _ = try await evaluate("window.expectedScore=document.querySelector('#hudScore').textContent;document.querySelector('#resultSongs').click();return true")
+        try await waitFor("document.body.classList.contains('selecting')")
+        _ = try await evaluate("document.querySelector('#songScores').click();return true")
+        try await waitFor("!!document.querySelector('.local-play[open] .resultsGrid')")
+        _ = try await evaluate("""
+            const row=document.querySelector('.local-play'), points=Number(row.querySelector('summary b').textContent.replace(/[^0-9]/g,''));
+            if (points!==Number(window.expectedScore) || row.querySelectorAll('.resultCell').length!==6 ||
+                !row.textContent.includes('Max combo')) throw Error('Local score details did not match the completed run');
+            return true;
+            """)
+        try await snapshot("local-scores")
+        _ = try await evaluate("window.beforeScoreReload=true;return true")
+        player.web.reload()
+        try await waitFor("!window.beforeScoreReload && document.body.classList.contains('selecting') && document.querySelector('#selectTitle').textContent==='Offline check'")
+        _ = try await evaluate("document.querySelector('#songScores').click();return true")
+        try await waitFor("document.querySelectorAll('.local-play').length===1")
+        _ = try await evaluate("""
+            document.querySelector('#closeDialog').click();
+            document.querySelector('.song-row[data-key="afterburn"]').click();
+            document.querySelector('#songScores').click();return true;
+            """)
+        try await waitFor("document.querySelector('#scoreList')?.textContent.includes('No completed plays')")
         print("Verified song search, bundled charts, library persistence, in-game controls, exclusive Play and Edit modes, pause/resume/retry, bundled demo, MP3 analysis, DFJK tap and hold recording, native file export, autosave, calibration preference and gameplay.")
     }
 }

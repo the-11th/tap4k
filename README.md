@@ -46,3 +46,7 @@ Use **File → Import** (⌘O) for an audio file or beatmap, **File → Export B
 During playback, a macOS display link drives the canvas at the screen's available cadence. The renderer indexes notes by column and draws the visible time range, including long notes that started outside the window. On a 120 Hz Mac display, a 20,000-note test chart had a median interval of 8 ms between canvas draws, compared with 33 ms using the previous WebKit animation clock. Physical display latency depends on the screen and system.
 
 The universal binary targets macOS 14 or later on Apple silicon and Intel. With Apple's Command Line Tools installed, run `./macos/build.sh` to rebuild or `./macos/test.sh` to run the offline Mac integration check. The local build uses an ad-hoc signature. Public distribution would require Developer ID signing and notarization for the usual Gatekeeper experience.
+
+Completed plays are stored locally per beatmap. Open **Local scores** in the song library to see each play’s date, difficulty, playback rate, mirror setting, score, accuracy, maximum combo and judgement counts.
+
+The **WhiteCat** hitsound uses the original `normal-hitnormal.wav` from cyperdark’s WhiteCat 1.0 CK skin. The sample matches that skin’s soft and drum hitnormal files. [Archived skin and credits](https://github.com/praeludiumOrbis/whitecat-skins/tree/b926fa5c5ac818596dea456abf342b9fc2aa43dc). Imported beatmaps retain their own authored hitsounds.
