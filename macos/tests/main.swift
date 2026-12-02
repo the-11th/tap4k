@@ -718,6 +718,42 @@ import UniformTypeIdentifiers
             grid.dispatchEvent(new PointerEvent('pointerdown',{button:0,bubbles:true,clientX:box.left+g.left+g.col/2,clientY:box.top+g.y(500)}));
             await window.phaseformSaveBeforeQuit();
             if(!await check(500,1000)) throw Error('Placing selection on a chosen beat failed');
+            const align=document.querySelector('#alignSection');
+            const key=(key,code,metaKey=false)=>grid.dispatchEvent(new KeyboardEvent('keydown',{key,code,metaKey,bubbles:true}));
+            align.click();key('Escape','Escape');
+            if(align.getAttribute('aria-pressed')!=='false' || document.querySelector('#sectionInfo').textContent!=='2 notes selected')
+                throw Error('Cancelling alignment lost the selection');
+            align.click();
+            for(let i=0;i<30;i++)key('ArrowRight','ArrowRight');
+            const clickLane=(lane,time)=>{
+                const bounds=grid.getBoundingClientRect();
+                const geo=geometry(grid,{p:chart.p,desktop:true,prefs:{speed:1,rate:1,sv:true}},7500);
+                grid.dispatchEvent(new PointerEvent('pointerdown',{button:0,bubbles:true,
+                    clientX:bounds.left+geo.left+(lane+.5)*geo.col,clientY:bounds.top+geo.y(time)}));
+            };
+            clickLane(3,8200);
+            if(align.getAttribute('aria-pressed')!=='true')throw Error('Clicking empty space consumed the alignment');
+            clickLane(0,8200);
+            await window.phaseformSaveBeforeQuit();
+            if(!await check(8000,8500) || align.getAttribute('aria-pressed')!=='false')
+                throw Error('Clicking a hold did not align both selected heads to its start');
+            key('z','KeyZ',true);await window.phaseformSaveBeforeQuit();
+            if(!await check(500,1000))throw Error('Undo did not restore the aligned selection');
+            document.querySelector('#rewind').click();
+            const division=document.querySelector('#alignDivision'), apply=document.querySelector('#applyQuantize');
+            align.click();division.value='0.25';
+            if(apply.textContent!=='Snap selection')throw Error('Quantize selection scope is missing');
+            apply.click();await window.phaseformSaveBeforeQuit();
+            if(!await check(0,500))throw Error('Whole-note alignment failed');
+            key('z','KeyZ',true);
+            document.querySelector('#clearSection').click();align.click();
+            if(apply.textContent!=='Snap all notes')throw Error('Whole beatmap quantize scope is missing');
+            apply.click();await window.phaseformSaveBeforeQuit();
+            if(!await check(0,500))throw Error('Whole beatmap alignment failed');
+            key('z','KeyZ',true);await window.phaseformSaveBeforeQuit();
+            if(!await check(500,1000))throw Error('Whole beatmap alignment undo failed');
+            wave.setPointerCapture=()=>{};
+            event('pointerdown',400);event('pointermove',600);event('pointerup',600);delete wave.setPointerCapture;
             return true;
             """)
         try await snapshot("editor-section")

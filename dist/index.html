@@ -63,7 +63,10 @@
         <div id="sectionEdit" hidden><span id="sectionInfo" role="status"></span><div id="sectionMoves">
           <button id="earlierBeat" title="Move selection one beat earlier">−1 beat</button>
           <button id="laterBeat" title="Move selection one beat later">+1 beat</button>
-          <button id="placeSection">Place on grid</button><button id="clearSection">Clear</button>
+          <button id="placeSection">Place on grid</button><button id="alignSection" aria-pressed="false" title="Align selected note heads to another note">Align</button><button id="clearSection">Clear</button>
+        </div><div id="alignGrid" hidden>
+          <select id="alignDivision" aria-label="Alignment note value"></select>
+          <button id="applyQuantize" type="button">Snap selection</button>
         </div></div>
       </div>
       <div class="stage"><canvas id="grid" tabindex="0" aria-label="Four-key playfield"></canvas>

@@ -1,5 +1,54 @@
 import {partitionPoint} from './core.js';
 
+function alignHeads(notes, selected, duration, timeFor) {
+  const changed = new Set();
+  const result = notes.map(note => {
+    if (selected && !selected.has(note.id)) return note;
+    const t = timeFor(note);
+    if (t === note.t) return note;
+    const aligned = {...note, t};
+    if (note.end != null) aligned.end = t + (note.end - note.t);
+    if ((aligned.end ?? t) > duration)
+      throw Error('Aligning here would move a note past the end of the song.');
+    changed.add(aligned);
+    return aligned;
+  });
+  if (!changed.size) return notes;
+  result.sort((a,b) => a.t - b.t || a.lane - b.lane);
+  const occupiedUntil = Array(4).fill(-Infinity), movedUntil = Array(4).fill(-Infinity);
+  for (const note of result) {
+    const moving = changed.has(note);
+    if (note.t < (moving ? occupiedUntil : movedUntil)[note.lane])
+      throw Error('Aligning here would overlap notes in the same lane.');
+    // Heads occupy their timestamp. A hold releases its lane at the tail.
+    const freeAt = Math.max(note.t + 1, note.end ?? note.t);
+    occupiedUntil[note.lane] = Math.max(occupiedUntil[note.lane], freeAt);
+    if (moving) movedUntil[note.lane] = freeAt;
+  }
+  return result;
+}
+
+export function alignNotes(notes, selected, target, duration) {
+  const group = notes.filter(note => selected.has(note.id));
+  if (new Set(group.map(note => note.lane)).size !== group.length)
+    throw Error('Select at most one note per lane to align.');
+  return alignHeads(notes, selected, duration, () => target.t);
+}
+
+export function quantizeNotes(notes, selected, points, divisor, duration) {
+  return alignHeads(notes, selected, duration, note => {
+    const next = partitionPoint(points, point => point.t <= note.t);
+    const point = points[Math.max(0, next - 1)], step = point.beat / divisor;
+    const index = Math.floor((note.t - point.t) / step);
+    const candidates = [point.t + index * step, point.t + (index + 1) * step];
+    if (next < points.length) candidates.push(points[next].t);
+    const limit = Math.min(duration, points[next]?.t ?? Infinity);
+    const valid = candidates.map(Math.round).filter(t => t >= 0 && t <= limit);
+    if (!valid.length) throw Error('There is no grid line in the playable range for this note.');
+    return valid.reduce((a,b) => Math.abs(note.t-a) < Math.abs(note.t-b) ? a : b);
+  });
+}
+
 // Count through tempo changes continuously, even when a timing point falls mid-beat.
 export function shiftSection(notes, selected, points, duration, {beats, target}) {
   const starts = [0];

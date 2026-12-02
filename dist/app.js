@@ -1,4 +1,4 @@
-import {shiftSection} from './section-edit.js';
+import {alignNotes, quantizeNotes, shiftSection} from './section-edit.js';
 import {clamp, id, section, recordingDivision, snap, collision, recorded, fmt, grade, maniaRank, hitWindows, addPracticeScore, pointsFor, divisors, demoProject, serialize} from './core.js';
 import {loadMediaAssets, sampleNames, waveFile} from './samples.js';
 import {icons} from './icons.js';
@@ -473,6 +473,7 @@ async function start(kind) {
   }
   if (s.running) pause();
   if (rangeGesture) clearSection();
+  sectionAction = null;
   starting = true;
   try {
     await audio().unlock();
@@ -613,6 +614,7 @@ function syncKeys() {
 function mode(m) {
   if (s.mode === m) return;
   pause();
+  sectionAction = null;
   s.mode = m;
   suspendedPractice = false;
   resetScore();
@@ -690,11 +692,11 @@ function showResults() {
     start('practice')
   };
 }
-let rangeGesture = null, placingSection = false;
+let rangeGesture = null, sectionAction = null;
 function clearSection() {
   s.sectionIds.clear();
   s.sectionRange = rangeGesture = null;
-  placingSection = false;
+  sectionAction = null;
   if (s.tool === 'range') s.tool = 'select';
 }
 function syncSectionRange() {
@@ -705,24 +707,49 @@ function syncSectionRange() {
 }
 function updateSectionControls() {
   const count = s.sectionIds.size;
-  $('sectionEdit').hidden = s.mode !== 'edit' || !!s.running || (!count && s.tool !== 'range');
-  $('sectionMoves').hidden = !count;
-  $('sectionInfo').textContent = placingSection ? 'Click a grid line for the first selected note.' :
-      s.tool === 'range' ? 'Drag to select. Hold near a grid edge to scroll.' : count + (count === 1 ? ' note selected' : ' notes selected');
+  const aligning = sectionAction === 'align';
+  $('sectionEdit').hidden = s.mode !== 'edit' || !!s.running || (!s.p.notes.length && s.tool !== 'range');
+  for (const id of ['earlierBeat','laterBeat','placeSection','clearSection']) $(id).hidden = !count || aligning;
+  $('alignSection').hidden = !s.p.notes.length;
+  $('alignSection').setAttribute('aria-pressed', aligning);
+  $('alignGrid').hidden = !aligning;
+  $('applyQuantize').textContent = count ? 'Snap selection' : 'Snap all notes';
+  grid.style.cursor = sectionAction || s.tool !== 'select' ? 'crosshair' : 'default';
+  $('sectionInfo').textContent = aligning ? (count ? 'Click a target note or choose a note value.' : 'Choose a note value for the entire beatmap.') :
+      sectionAction === 'place' ? 'Click a grid line for the first selected note.' :
+      s.tool === 'range' ? 'Drag to select. Hold near a grid edge to scroll.' : count ? count + (count === 1 ? ' note selected' : ' notes selected') : '';
 }
 function moveSection(options) {
-  if (s.running || s.mode !== 'edit' || !s.sectionIds.size) return;
+  if (s.running || s.mode !== 'edit' || (!options.divisor && !s.sectionIds.size)) return;
   try {
-    const moved = shiftSection(s.p.notes, s.sectionIds, s.p.points, s.duration, options);
+    let moved;
+    if (options.divisor)
+      moved = quantizeNotes(s.p.notes, s.sectionIds.size ? s.sectionIds : null, s.p.points, options.divisor, s.duration);
+    else if (options.alignTo)
+      moved = alignNotes(s.p.notes, s.sectionIds, options.alignTo, s.duration);
+    else moved = shiftSection(s.p.notes, s.sectionIds, s.p.points, s.duration, options);
+    sectionAction = null;
+    if (moved === s.p.notes) { updateSectionControls(); msg('Notes are already aligned.'); return; }
     const before = snapshot();
     s.p.notes = moved;
-    placingSection = false;
     commit(before);
   } catch (error) { msg(error.message); }
 }
 $('earlierBeat').onclick = () => moveSection({beats:-1});
 $('laterBeat').onclick = () => moveSection({beats:1});
-$('placeSection').onclick = () => { placingSection = !placingSection; updateSectionControls(); };
+function toggleSectionAction(action) {
+  if (action === 'align' && !s.sectionIds.size && s.selected) {
+    s.sectionIds.add(s.selected);
+    s.selected = null;
+    syncSectionRange();
+  }
+  sectionAction = sectionAction === action ? null : action;
+  updateSectionControls();
+  grid.focus();
+}
+$('placeSection').onclick = () => toggleSectionAction('place');
+$('alignSection').onclick = () => toggleSectionAction('align');
+$('applyQuantize').onclick = () => moveSection({divisor:Number($('alignDivision').value)});
 $('clearSection').onclick = () => { clearSection(); refresh(); };
 function rangeTime(event, canvas) {
   const pt = localXY(event, canvas);
@@ -738,7 +765,7 @@ function beginRange(event, canvas, fromEmptyLane = false) {
                   lastFrame:performance.now(), direction:0, edgeSeconds:0};
   s.sectionRange = [anchor,anchor];
   s.sectionIds.clear();
-  placingSection = false;
+  sectionAction = null;
   s.selected = null;
   canvas.setPointerCapture(event.pointerId);
   dirty = true;
@@ -799,10 +826,9 @@ function extendRange(event, canvas, finish = false) {
   return true;
 }
 function chooseTool(t) {
-  placingSection = false;
+  sectionAction = null;
   s.tool = t;
   if (t !== 'select') s.selected = null;
-  grid.style.cursor = t === 'select' ? 'default' : 'crosshair';
   refresh()
 }
 function removeSelected() {
@@ -914,24 +940,45 @@ function localXY(e, c) {
   }
 }
 function hitAt(l, yy, geo) {
+  let hit, bestDistance = Infinity;
   for (const n of s.p.notes) {
     if (n.lane !== l) continue;
     const y = geo.y(n.t), end = n.end == null ? y : geo.y(n.end);
-    if (yy >= end - 8 && yy <= y + 8) return {
-        n, tail: n.end != null && Math.abs(yy - end) <= 10
-      }
+    if (yy < end - 8 || yy > y + 8) continue;
+    const distance = Math.abs(yy - y);
+    if (distance < bestDistance) {
+      hit = {n, tail: n.end != null && Math.abs(yy - end) <= 10};
+      bestDistance = distance;
+    }
   }
+  return hit;
 }
 grid.onpointerdown = e => {
   if (e.button !== 0 || s.running || s.mode !== 'edit' || busy) return;
   grid.focus();
-  if (beginRange(e,grid)) return;
+  if (!sectionAction && beginRange(e,grid)) return;
   const g = geometry(grid, s, s.pos), pt = localXY(e, grid),
         l = Math.floor((pt.x - g.left) / g.col);
   if (l < 0 || l > 3 || pt.y > g.hit + 10) return;
   const at = hitAt(l, pt.y, g), raw = clamp(g.time(pt.y), 0, s.duration);
-  if (placingSection) {
+  if (sectionAction === 'align') {
+    if (!s.sectionIds.size) msg('Choose a note value, then click Snap all notes.');
+    else if (at) moveSection({alignTo:at.n});
+    else msg('Click a note to align the selection to its start time.');
+    return;
+  }
+  if (sectionAction === 'place') {
     moveSection({target:snap(raw,s.p.points,prefs.div,s.duration)});
+    return;
+  }
+  if (s.tool === 'select' && at && (e.metaKey || e.ctrlKey)) {
+    if (s.selected) s.sectionIds.add(s.selected);
+    s.selected = null;
+    if (s.sectionIds.has(at.n.id)) s.sectionIds.delete(at.n.id);
+    else s.sectionIds.add(at.n.id);
+    s.sectionRange = null;
+    updateSectionControls();
+    dirty = true;
     return;
   }
   clearSection();
@@ -1278,7 +1325,7 @@ $('shortcuts').onclick = () => modal(
     'Controls',
     s.mode === 'practice' ?
         '<ul><li><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Hit notes at the judgement line. Release long notes at the tail.</li><li><kbd>Space</kbd> Skip an available intro, or play / pause.</li><li><kbd>Esc</kbd> Pause.</li><li><kbd>R</kbd> Retry from the start.</li></ul>' :
-        '<ul><li><kbd>Space</kbd> Play or pause from the cursor.</li><li><kbd>R</kbd> Start or stop recording.</li><li><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Press for taps and hold for long notes (LNs).</li><li><kbd>V</kbd> Select. Drag a note to move it or drag its far end to resize a hold. Double-click a note for exact times and hitsounds.</li><li><kbd>B</kbd> Draw. Click the grid for a tap or drag for a hold.</li><li><kbd>E</kbd> Erase. <kbd>Delete</kbd> removes the selection.</li><li>Scroll the playfield to scrub. Continuous scrolling accelerates. Use the arrow keys for half-beat steps, or hold Shift for larger jumps.</li><li><kbd>⌘/Ctrl Z</kbd> Undo. Add Shift to redo.</li><li>Click or drag the waveform to seek. Shift-drag the waveform or grid to select a section, then move it by one beat or place its first note on a grid line.</li></ul>');
+        '<ul><li><kbd>Space</kbd> Play or pause from the cursor.</li><li><kbd>R</kbd> Start or stop recording.</li><li><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Press for taps and hold for long notes (LNs).</li><li><kbd>V</kbd> Select. Drag a note to move it or drag its far end to resize a hold. Double-click a note for exact times and hitsounds.</li><li><kbd>B</kbd> Draw. Click the grid for a tap or drag for a hold.</li><li><kbd>E</kbd> Erase. <kbd>Delete</kbd> removes the selection.</li><li>Scroll the playfield to scrub. Continuous scrolling accelerates. Use the arrow keys for half-beat steps, or hold Shift for larger jumps.</li><li><kbd>⌘/Ctrl Z</kbd> Undo. Add Shift to redo.</li><li>Click or drag the waveform to seek. Shift-drag the waveform or grid to select a section, then move it by one beat or place its first note on a grid line.</li><li>⌘/Ctrl-click individual notes to add or remove them from the selection. Choose Align, then click a target note to match its start time. Or choose a note value and snap the selection. Clear the selection to snap the entire beatmap.</li></ul>');
 grid.ondblclick = e => {
   if (s.running || s.mode !== 'edit' || s.tool !== 'select') return;
   const g = geometry(grid, s, s.pos), pt = localXY(e, grid),
@@ -1797,6 +1844,11 @@ const names = {
   12: 'Thirty-second-note triplets',
   16: 'Sixty-fourth notes'
 };
+for (const d of [.25,.5,...divisors]) {
+  const name = d === .25 ? 'Whole notes' : d === .5 ? 'Half notes' : names[d];
+  $('alignDivision').add(new Option(name, d));
+}
+$('alignDivision').value = prefs.div;
 $('division').innerHTML = divisors
                               .map(
                                   v => '<option value="' + v + '">1/' + v + ' beat · ' +
@@ -1852,6 +1904,12 @@ window.addEventListener('keydown', e => {
   if (e.repeat) return;
   if (desktop && s.mode === 'practice' && e.code === 'Enter' && !s.running) {
     e.preventDefault(); start('practice'); return;
+  }
+  if (sectionAction && e.code === 'Escape') {
+    e.preventDefault();
+    sectionAction = null;
+    updateSectionControls();
+    return;
   }
   if (s.mode === 'practice' && e.code === 'Escape') {
     e.preventDefault();
@@ -1919,6 +1977,7 @@ async function saveCurrentSong() {
 async function showSongSelect() {
   if (busy || !library || library.visible || pauseScreen.open || s.running === 'practice') return;
   pause();
+  sectionAction = null;
   busy=true;
   try {
     await saveCurrentSong();
