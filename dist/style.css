@@ -50,10 +50,18 @@ body:not(.playing) #errorTicks line {animation-play-state:paused}
 .pause-panel button:hover,.pause-panel button:focus-visible {background:#ffffff16}
 #pauseResume {background:linear-gradient(100deg,#ed9ec2,#c08ebf);color:#231b26}
 
-.practice .keyrow {height:52.5px}
+.keyrow {height:52.5px}
 
 .timing-actions {display:flex;flex-wrap:wrap;gap:12px;margin-bottom:12px}
 .timing-actions button {padding:3px 0;color:var(--pink);font-size:13px;font-weight:600}
 .timing-actions svg {width:16px;height:16px}
 .result-top {display:flex;align-items:center;gap:26px}
 .result-rank strong,.play-grade {color:var(--pink)}
+
+dialog:has(.cover-library) {width:min(780px,calc(100vw - 32px))}
+.cover-library {display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:14px 10px;max-height:58vh;overflow:auto;padding:4px}
+.cover-library button {display:grid;gap:5px;min-width:0;padding:0;text-align:left;justify-content:stretch;color:var(--text)}
+.cover-library img {display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:4px;background:#302733}
+.cover-library button:hover img,.cover-library button:focus-visible img {outline:2px solid var(--pink);outline-offset:1px}
+.cover-library span {font-size:12px}
+.cover-actions {display:flex;justify-content:flex-end;margin-top:12px}

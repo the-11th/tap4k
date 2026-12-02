@@ -6,7 +6,7 @@ final class LocalResources: NSObject, WKURLSchemeHandler {
     static let home = URL(string: "phaseform://app/index.html")!
     private let root: URL
     private let types = ["html": "text/html", "js": "text/javascript", "css": "text/css",
-                         "svg": "image/svg+xml", "ttf": "font/ttf", "mp3": "audio/mpeg", "wav": "audio/wav"]
+                         "jpg": "image/jpeg", "svg": "image/svg+xml", "ttf": "font/ttf", "mp3": "audio/mpeg", "wav": "audio/wav"]
     init(root: URL) { self.root = root.resolvingSymlinksInPath() }
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {

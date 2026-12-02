@@ -1,7 +1,7 @@
 const paths = {
   songStack: 'm3 8 13-5 5 3-13 5z M3 12l5 3 13-5M3 16l5 3 13-5',
   columns: 'M3 4v16m6-16v16m6-16v16m6-16v16 M2 13h3m3-5h3m3 8h3m3-10h3',
-  launch: 'm5 4 14 8-14 8 3-8z M2 8h2m-3 8h3',
+  noteCount: 'M1 7h4v3H1z M7 3h4v3H7z M13 13h4v3h-4z M19 8h4v3h-4z M1 19h4v2H1z M7 19h4v2H7z M13 19h4v2h-4z M19 19h4v2h-4z',
   mapEdit: 'M3 5v14m5-14v11m5-11v4 M2 12h3m2-4h3m2-3h3 M11 16l8-8 3 3-8 8-4 1z',
   importSong: 'M3 6h6l2 3h3 M3 6v14h18v-7 M18 2v11m-4-4 4 4 4-4',
   exportSong: 'M3 6h6l2 3h2 M3 6v14h18v-7 M18 13V2m-4 4 4-4 4 4',
@@ -41,8 +41,8 @@ export function icons(root = document) {
   root.querySelectorAll('i[data-i]').forEach(el => {
     const k = el.dataset.i;
     el.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="' +
-        (['play', 'record'].includes(k) ? 'currentColor' : 'none') +
-        '" stroke="currentColor" stroke-width="' + (k === 'more' ? 3.5 : 1.7) +
+        (['play', 'record', 'noteCount'].includes(k) ? 'currentColor' : 'none') +
+        '" stroke="currentColor" stroke-width="' + (k === 'noteCount' ? 0 : k === 'more' ? 3.5 : 1.7) +
         '" stroke-linecap="round" stroke-linejoin="round"><path d="' + (paths[k] || '') +
         '"/></svg>'
   })

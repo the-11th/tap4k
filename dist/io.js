@@ -62,6 +62,8 @@ export async function packageMap(p, media, kitFile) {
   if (!media.archive)
     zip.file(
         path.slice(0, path.lastIndexOf('/') + 1) + p.audioName, await media.blob.arrayBuffer());
+  if (!media.archive && media.artwork instanceof Blob)
+    zip.file('tap4k-cover.jpg', await media.artwork.arrayBuffer());
   if (kitFile) {
     const prefix = path.slice(0, path.lastIndexOf('/') + 1);
     for (const bank of ['normal', 'soft', 'drum']) {

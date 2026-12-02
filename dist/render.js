@@ -57,13 +57,12 @@ export function waveform(c, peaks, t, duration, points = []) {
 }
 export function geometry(c, s, t) {
   const w = c.clientWidth, h = c.clientHeight,
-        playing = s.mode === 'practice',
-        baseWidth = s.desktop && playing ? Math.min(420, h*.55, w*.38) : Math.min(430,w*(w<470?.72:.56)),
-        width = Math.round(baseWidth / 4) * 4 * (playing ? .64 : 1),
-        left = Math.floor((w - width) / 2), hit = h - 47 - (playing ? (s.desktop ? 18.5 : 17.5) : 0),
-        rate = s.mode === 'practice' ? (s.prefs.rate || 1) : 1,
-        scale = Math.max(1, h - 55) / (s.mode === 'practice' ? 1350 : 3300) * s.prefs.speed / rate,
-        segments = s.mode === 'practice' && s.prefs.sv ? chartIndex(s.p).segments : null,
+        baseWidth = s.desktop ? Math.min(420, h*.55, w*.38) : Math.min(430,w*(w<470?.72:.56)),
+        width = Math.round(baseWidth / 4) * 4 * .64,
+        left = Math.floor((w - width) / 2), hit = h - 47 - (s.desktop ? 18.5 : 17.5),
+        rate = s.prefs.rate || 1,
+        scale = Math.max(1, h - 55) / 1350 * s.prefs.speed / rate,
+        segments = s.prefs.sv ? chartIndex(s.p).segments : null,
         origin = scrollDistance(segments, t);
   return {
     w,
@@ -147,7 +146,7 @@ export function renderGrid(c, s, t) {
     if (tail > hit + 22 || yy < -13) return;
     const lane = s.mode === 'practice' && s.prefs.mirror ? 3 - n.lane : n.lane;
     const x = left + lane * col + 5, nw = col - 9, color = colors[lane],
-          head = Math.min(yy, hit + 13), thickness = s.mode === 'practice' ? 15 : 10,
+          head = Math.min(yy, hit + 13), thickness = 15,
           top = head - thickness * .6;
     g.globalAlpha = ghost ? .66 : 1;
     if (n.end != null) {

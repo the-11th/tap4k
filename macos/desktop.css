@@ -34,7 +34,7 @@ button:not(.keyrow button),kbd,.track,.panelhead,.stage {user-select:none;-webki
 .practice .judgement {bottom:27%;z-index:1}
 .practice .judgement #feedback {font:750 clamp(24px,3vw,42px)/1.15 var(--mono);letter-spacing:-.045em}
 .practice .judgement #combo {font:600 22px var(--mono);color:#f0e7f3}
-.practice .keyrow {height:55.5px;bottom:2px}
+.keyrow {height:55.5px;bottom:2px}
 body:not(.practice) .desktop-controls {display:none}
 body:not(.practice) .transport .desktop-help {margin-left:5px;font-size:12px;color:var(--muted)}
 dialog:has(#retry) {background:#1c181f;border-color:#675066;border-radius:10px}
@@ -155,3 +155,28 @@ button.tool,button.iconBtn {border:0;border-radius:50%}
 .local-play summary b,.local-play summary span {margin-inline-start:10px}
 .local-play p {font-size:13px;margin:9px 0;color:var(--muted)}
 #scoreList {max-height:55vh;overflow:auto}
+
+/* Keep the canvas and judgement line in the same window coordinates in both modes.
+   Editor panels occupy the empty space on either side of the four lanes. */
+body.mapping:not(.selecting) {--rail-inset:clamp(10px,2vw,28px);--rail-width:min(29vw,310px)}
+.mapping main {display:block;position:relative;padding:0}
+.mapping .workspace,.mapping .highway {display:flex;height:100%;min-height:0}
+.mapping .highway {width:100%;border:0;border-radius:0}
+.mapping .stage {background:#101015}
+.mapping .track,.mapping .highway>.panelhead,.mapping #editorControls {position:absolute;z-index:1;width:var(--rail-width)}
+.mapping .track {top:16px;left:var(--rail-inset);display:grid;grid-template-columns:42px minmax(0,1fr);gap:12px;height:auto;min-height:0}
+.mapping .track .cover {width:42px;height:42px}
+.mapping .trackinfo {max-width:none}
+.mapping .trackinfo h1 {font-size:18px}
+.mapping .wavewrap {grid-column:1/-1;display:block;width:100%;margin:0}
+.mapping .waveaxis span:nth-child(even) {display:none}
+.mapping .highway>.panelhead {top:155px;left:var(--rail-inset);height:auto;min-height:0;display:flex;flex-wrap:wrap;justify-content:flex-start;gap:6px;padding:0;border:0;background:transparent}
+.mapping .tools {width:100%;margin-left:0;gap:0;flex-wrap:wrap}
+.mapping #editorControls {top:16px;right:var(--rail-inset);bottom:85px}
+.mapping #editorControls .inspectBody {padding:clamp(8px,1.1vw,15px)}
+.mapping .transport {height:35px;padding:0 14px}
+.mapping.keep-meter-space .stage {margin-bottom:28px}
+body.mapping:not(.selecting) #gameDock {position:absolute;bottom:68px;left:var(--rail-inset);width:var(--rail-width);height:auto;min-height:0;flex-wrap:wrap;gap:2px;padding:0;background:transparent}
+body.mapping:not(.selecting) #gameDock .dock-space {display:none}
+body.mapping:not(.selecting) #gameDock button {padding:0 6px}
+@media(max-height:540px){.mapping .transport{height:30px}}

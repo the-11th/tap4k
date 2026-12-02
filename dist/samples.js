@@ -16,7 +16,10 @@ export function sampleNames(note, project) {
 export async function loadMediaAssets(media, p, ctx) {
   const samples = new Map();
   let cover;
-  if (!media.archive) return {samples, cover};
+  if (!media.archive) {
+    if (media.artwork instanceof Blob) cover = URL.createObjectURL(media.artwork);
+    return {samples, cover};
+  }
   const zip = await JSZip.loadAsync(media.archive),
         base = (media.chartPath ?? '').split('/').slice(0, -1).join('/'),
         prefix = base ? base + '/' : '';

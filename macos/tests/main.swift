@@ -132,6 +132,15 @@ import WebKit
             document.querySelector('#songEdit').click(); return true;
             """)
         try await waitFor("!document.body.classList.contains('selecting') && document.querySelector('#trackTitle').textContent==='Tidal Glass' && !document.body.classList.contains('practice')")
+        _ = try await evaluate("""
+            window.laneBounds = () => ['grid','keyrow'].flatMap(id=>{
+                const r=document.getElementById(id).getBoundingClientRect();
+                return [r.x,r.y,r.width,r.height];
+            });
+            await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+            window.editBounds=window.laneBounds();return true;
+            """)
+        try await snapshot("editor-playfield")
         player.command("dockSongs")
         try await waitFor("document.body.classList.contains('selecting')")
         _ = try await evaluate("""
@@ -143,6 +152,9 @@ import WebKit
         _ = try await evaluate("""
             const {StudioAudio}=await import('./audio.js');
             const {demoProject}=await import('./core.js');
+            await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+            const bounds=window.laneBounds();
+            if(bounds.some((v,i)=>Math.abs(v-window.editBounds[i])>.1)) throw Error('Playfield mismatch: edit '+window.editBounds+' play '+bounds);
             const original=StudioAudio.prototype.now;
             const ticks=document.querySelector('#errorTicks');
             const key=(type,lane)=>window.dispatchEvent(new KeyboardEvent(type,{code:['KeyD','KeyF','KeyJ','KeyK'][lane],bubbles:true}));
@@ -194,6 +206,24 @@ import WebKit
             """)
         try await waitFor("document.body.classList.contains('mapping') && !document.body.classList.contains('selecting')")
         _ = try await evaluate("document.querySelector('#editorImportAudio').click();return true")
+        try await waitFor("document.querySelectorAll('.cover-library button').length===50")
+        _ = try await evaluate("""
+            const tiles=[...document.querySelectorAll('.cover-library button')];
+            const seen=new Set();
+            await Promise.all(tiles.map(async tile=>{
+                const img=tile.querySelector('img');
+                img.loading='eager';await img.decode();
+                if(img.naturalWidth!==768 || img.naturalHeight!==768 || !tile.textContent.trim()) throw Error('Invalid cover '+tile.dataset.cover);
+                seen.add(img.src);
+            }));
+            if(seen.size!==50) throw Error('Cover library has duplicate paths');
+            return true;
+            """)
+        try await snapshot("cover-picker")
+        _ = try await evaluate("""
+            document.querySelector('.cover-library button[data-cover="0"]').click();return true;
+            """)
+        try await waitFor("!document.querySelector('#dialog').open && document.querySelector('#cover').src.startsWith('blob:')")
         try await waitFor("document.querySelector('#trackTitle').textContent === 'Offline check'")
         _ = try await evaluate("""
             if (Math.abs(Number(document.querySelector('#bpm').value)-128)>.5) throw Error('Tempo detection failed');
@@ -231,6 +261,7 @@ import WebKit
             const zip=await JSZip.loadAsync(bytes);
             const osu=await zip.file(Object.keys(zip.files).find(n=>n.endsWith('.osu'))).async('string');
             if (!zip.file('Offline check.mp3') || !osu.includes(',128,') || !osu.includes('[TimingPoints]')) throw Error('Invalid export');
+            if(!zip.file('tap4k-cover.jpg') || !osu.includes('0,0,"tap4k-cover.jpg",0,0')) throw Error('Song cover missing from beatmap export');
             // A 1.2 library has chart data but no star value in its song summaries.
             const db=await new Promise((resolve,reject)=>{
                 const req=indexedDB.open('phaseform-studio');
@@ -259,6 +290,9 @@ import WebKit
             document.querySelector('#settings').click();
             if(document.querySelector('#universalOffset').value!=='34') throw Error('Offset restore failed');
             document.querySelector('#closeDialog').click();
+            const hero=document.querySelector('#songArt');
+            await hero.decode();
+            if(!hero.src.startsWith('blob:') || hero.naturalWidth<400) throw Error('Imported cover did not survive reload');
             if(document.querySelectorAll('.song-row').length!==4 || document.querySelector('#selectTitle').textContent!=='Offline check') throw Error('Library did not persist the selected import');
             document.querySelector('#dockPlay').click();
             document.querySelector('#songPlay').click();return true;

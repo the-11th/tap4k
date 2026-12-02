@@ -52,3 +52,5 @@ Completed plays are stored locally per beatmap. Select a beatmap to see its high
 The **WhiteCat** hitsound uses the original `normal-hitnormal.wav` from cyperdark’s WhiteCat 1.0 CK skin. The sample matches that skin’s soft and drum hitnormal files. [Archived skin and credits](https://github.com/praeludiumOrbis/whitecat-skins/tree/b926fa5c5ac818596dea456abf342b9fc2aa43dc). Imported beatmaps retain their own authored hitsounds.
 
 Results and local play history show the classic osu!mania grade from unrounded accuracy. SS requires 100%. S, A, B and C require more than 95%, 90%, 80% and 70% respectively. Lower accuracies earn D. MAX and 300 judgements both earn full accuracy credit. [osu!mania grades](https://osu.ppy.sh/wiki/en/Gameplay/Grade#osu!mania)
+
+Audio imports open a library of 50 original covers. Select a cover or keep the current artwork. **Timing → Cover art** reopens the picker for audio-only imports. Selected covers appear in the song library, editor and gameplay, and are included in exported beatmap packages. The editor shares the gameplay lane dimensions, note sizes, receptor positions and scroll geometry.

@@ -23,7 +23,7 @@
     <section id="songHero" aria-label="Selected beatmap">
       <div class="art-frame"><img id="songArt" alt="Selected beatmap artwork"><span class="key-mode"><i data-i="columns"></i>4K</span></div>
       <div class="song-credits"><span id="selectArtist"></span><h1 id="selectTitle"></h1><p><b id="selectVersion" title="Base 4K star rating"></b><span id="selectMapper"></span></p></div>
-      <div class="map-stats"><span><i data-i="pulse"></i><b id="selectTempo"></b></span><span><i data-i="clock"></i><b id="selectLength"></b></span><span><i data-i="columns"></i><b id="selectNotes"></b></span></div>
+      <div class="map-stats"><span><i data-i="pulse"></i><b id="selectTempo"></b></span><span><i data-i="clock"></i><b id="selectLength"></b></span><span><i data-i="noteCount"></i><b id="selectNotes"></b></span></div>
       <button id="songScores" type="button" aria-haspopup="dialog" title="View previous plays">
         <span class="best-heading"><strong>Personal bests</strong><span><span id="playCount"></span> <span aria-hidden="true">›</span></span></span>
         <span class="best-metrics">
@@ -32,7 +32,7 @@
           <span><small>Max combo</small><b id="bestCombo">—</b></span>
         </span>
       </button>
-      <div class="launch-actions"><button id="songPlay"><i data-i="launch"></i>Play</button><button id="songEdit"><i data-i="mapEdit"></i>Edit</button><button id="songPreview" title="Preview audio" aria-label="Preview audio"><i data-i="headphones"></i></button></div>
+      <div class="launch-actions"><button id="songPlay"><i data-i="play"></i>Play</button><button id="songEdit"><i data-i="mapEdit"></i>Edit</button><button id="songPreview" title="Preview audio" aria-label="Preview audio"><i data-i="headphones"></i></button></div>
     </section>
     <section class="song-browser" aria-label="Beatmaps"><label class="song-search"><i data-i="search"></i><input type="search" id="songSearch" aria-label="Search beatmaps" placeholder="Search beatmaps"></label><div id="songList" aria-label="Beatmap list"></div><p id="songEmpty" hidden>No matching beatmaps.</p><div class="browser-footer"><span id="songCount"></span><button id="songImport"><i data-i="importSong"></i><span class="import-play">Import beatmap</span><span class="import-edit">Import beatmap or audio</span></button></div></section>
   </div>
@@ -89,7 +89,7 @@
       <section class="panel inspector">
         <div class="panelhead"><h2>Timing</h2><button id="timingMore" class="textIcon" title="Edit timing points" aria-label="Edit timing points"><i data-i="sliders"></i></button></div>
         <div class="inspectBody">
-          <div class="timing-actions"><button id="editorImportAudio" type="button"><i data-i="audio"></i>Import MP3</button><button id="editorDetect" type="button">Detect BPM</button></div>
+          <div class="timing-actions"><button id="editorImportAudio" type="button"><i data-i="audio"></i>Import MP3</button><button id="editorCover" type="button" hidden>Cover art</button><button id="editorDetect" type="button">Detect BPM</button></div>
           <div class="pair"><label>Tempo<div class="numberbox"><input id="bpm" type="number" step=".01" min="15" max="999" value="128"><small>BPM</small></div></label>
             <label>Beatmap offset<div class="numberbox"><input id="offset" type="number" step="1" value="0"><small>ms</small></div></label></div>
           <div class="fieldHeading">Timing points</div><div id="pointNav" aria-label="Seek to timing point"></div>
@@ -105,7 +105,7 @@
 </main>
 <nav id="gameDock" aria-label="Game controls" hidden>
   <button id="dockSongs"><i data-i="songStack"></i><span>Song select</span></button>
-  <button id="dockPlay" aria-pressed="true"><i data-i="columns"></i><span>Play mode</span></button>
+  <button id="dockPlay" aria-pressed="true"><i data-i="play"></i><span>Play mode</span></button>
   <button id="dockEdit" aria-pressed="false"><i data-i="mapEdit"></i><span>Edit mode</span></button>
   <span class="dock-space"></span>
   <button id="dockImport" title="Import (⌘O)" aria-label="Import"><i data-i="importSong"></i></button>

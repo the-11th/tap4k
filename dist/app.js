@@ -1,6 +1,7 @@
 import {clamp, id, section, snap, collision, recorded, fmt, grade, maniaRank, hitWindows, addPracticeScore, pointsFor, divisors, demoProject, serialize} from './core.js';
 import {loadMediaAssets, sampleNames, waveFile} from './samples.js';
 import {icons} from './icons.js';
+import {coverTitles, coverPath} from './covers.js';
 import {HitErrorMeter} from './meter.js';
 import {FrameClock} from './frame-clock.js';
 import {invalidateChart} from './chart-index.js';
@@ -185,6 +186,8 @@ function refresh() {
   $('editorControls').hidden = practice;
   $('hud').hidden = !practice;
   $('errorMeter').hidden = !practice || !prefs.showErrorMeter;
+  document.body.classList.toggle('keep-meter-space', prefs.showErrorMeter);
+  $('editorCover').hidden = !media || !!media.archive || !!media.chartPath || bundledSongs.has(s.p.libraryKey);
   $('toolset').hidden = practice;
   $('record').hidden = practice;
   $('metro').hidden = practice;
@@ -1258,6 +1261,42 @@ function chooseChart(names) {
     }
   })
 }
+function chooseSongCover() {
+  if (!media || media.archive || media.chartPath || s.mode !== 'edit') return;
+  const project = s.p, target = media;
+  modal('Choose cover art', '<div class="cover-library" aria-label="Song cover library">' +
+      coverTitles.map((name, i) => '<button type="button" data-cover="' + i + '"><img loading="lazy" src="' +
+          coverPath(i) + '" alt=""><span>' + esc(name) + '</span></button>').join('') +
+      '</div><div class="cover-actions"><button class="btn" id="skipCover">Keep current cover</button></div>');
+  $('skipCover').onclick = () => dialog.close();
+  const library = dialog.querySelector('.cover-library');
+  let selection = 0;
+  library.onclick = async event => {
+    const button = event.target.closest('button[data-cover]');
+    if (!button) return;
+    const request = ++selection;
+    try {
+      const response = await fetch(coverPath(Number(button.dataset.cover)));
+      if (!response.ok) throw Error('Cover artwork could not be opened.');
+      const blob = await response.blob();
+      if (!dialog.open || !library.isConnected || request !== selection || media !== target || s.p !== project) return;
+      target.artwork = blob;
+      project.sections ??= {};
+      const events = project.sections.Events || [];
+      project.sections.Events = ['0,0,"tap4k-cover.jpg",0,0', ...events.filter(line =>
+        !/^\s*(?:0|Background)\s*,/i.test(line))];
+      if (assets.cover) URL.revokeObjectURL(assets.cover);
+      assets.cover = URL.createObjectURL(blob);
+      $('cover').src = assets.cover;
+      $('cover').alt = coverTitles[Number(button.dataset.cover)];
+      schedule(true);
+      dialog.close();
+    } catch (error) {
+      msg(error.message || 'Cover artwork could not be opened.');
+    }
+  };
+}
+$('editorCover').onclick = chooseSongCover;
 async function doImport(files) {
   if (!files.length || busy || pauseScreen.open || s.running === 'practice') return;
   let returnToSelect = false;
@@ -1284,6 +1323,7 @@ async function doImport(files) {
                           (result.points.length === 1 ? '' : 's') + '.' :
                       'No clear beat detected. Set the BPM and beatmap offset in Timing.') :
                  'Beatmap imported.');
+    if (detect) chooseSongCover();
   } catch (e) {
     $('saveText').textContent = prev;
     msg(e.message || 'Could not import this file.')
