@@ -54,11 +54,17 @@
         <h2 id="highTitle">Note grid</h2><span id="noteCounts"></span>
         <div class="tools" id="toolset">
           <button class="tool active" data-tool="select" aria-label="Select and move notes" title="Select (V)"><i data-i="cursor"></i></button>
+          <button class="tool" data-tool="range" aria-label="Select a section" title="Select a section on the grid or timeline (Shift-drag)"><i data-i="range"></i></button>
           <button class="tool" data-tool="draw" aria-label="Draw notes" title="Place notes (B)"><i data-i="pencil"></i></button>
           <button class="tool" data-tool="erase" aria-label="Erase notes" title="Erase notes (E)"><i data-i="eraser"></i></button>
           <b></b><button class="tool" id="undo" title="Undo" aria-label="Undo"><i data-i="undo"></i></button>
           <button class="tool" id="redo" title="Redo" aria-label="Redo"><i data-i="redo"></i></button>
         </div>
+        <div id="sectionEdit" hidden><span id="sectionInfo" role="status"></span><div id="sectionMoves">
+          <button id="earlierBeat" title="Move selection one beat earlier">−1 beat</button>
+          <button id="laterBeat" title="Move selection one beat later">+1 beat</button>
+          <button id="placeSection">Place on grid</button><button id="clearSection">Clear</button>
+        </div></div>
       </div>
       <div class="stage"><canvas id="grid" tabindex="0" aria-label="Four-key playfield"></canvas>
         <button type="button" id="skipIntro" hidden>Skip intro <kbd>Space</kbd></button>
@@ -90,9 +96,10 @@
       <section class="panel inspector">
         <div class="panelhead"><h2>Timing</h2><button id="timingMore" class="textIcon" title="Edit timing points" aria-label="Edit timing points"><i data-i="sliders"></i></button></div>
         <div class="inspectBody">
-          <div class="timing-actions"><button id="editorImportAudio" type="button"><i data-i="audio"></i>Import MP3</button><button id="editorCover" type="button" hidden>Cover art</button><button id="editorTrim" type="button" hidden>Trim audio</button><button id="editorDetect" type="button">Detect BPM</button></div>
+          <div class="timing-actions"><button id="editorImportAudio" type="button"><i data-i="audio"></i>Import MP3</button><button id="editorCover" type="button" hidden>Cover art</button><button id="editorTrim" type="button" hidden>Trim audio</button><button id="editorDetect" type="button">Detect BPM</button><button id="testBpm" aria-pressed="false" type="button">Test BPM</button></div>
           <div class="pair"><label>Tempo<div class="numberbox"><input id="bpm" type="number" step=".01" min="15" max="999" value="128"><small>BPM</small></div></label>
             <label>Beatmap offset<div class="numberbox"><input id="offset" type="number" step="1" value="0"><small>ms</small></div></label></div>
+          <div id="timingNudges" hidden><button data-nudge="bpm" data-step="-1">−1 BPM</button><button data-nudge="bpm" data-step="1">+1 BPM</button><button data-nudge="offset" data-step="-5">−5 ms</button><button data-nudge="offset" data-step="5">+5 ms</button></div>
           <div class="fieldHeading">Timing points</div><div id="pointNav" aria-label="Seek to timing point"></div>
           <div class="rulerule"></div><div class="switchrow"><label for="smart">Adaptive beat snap</label><button id="smart" role="switch" aria-checked="true" aria-label="Adaptive beat snap" class="switch on"><b></b></button></div>
           <label class="gridlabel" for="division">Beat snap divisor</label><select id="division"></select>

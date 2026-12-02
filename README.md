@@ -59,3 +59,9 @@ MP3 imports use the embedded front cover by default. If the file has another emb
 In the beatmap editor, **Timing → Trim audio** opens the waveform for an imported song. Drag the selection edges or enter start and end times in seconds, then use **Preview selection** to audition it. **Save trimmed copy** creates a separate difficulty with the selected audio, its timing changes, and the portions of notes inside the cut. The original difficulty and its scores stay in your library. Exported copies include the trimmed soundtrack as a PCM WAV.
 
 During play, a long opening before the first note shows **Skip intro**. Click it or press **Space** to jump forward with at least two seconds to read the first notes. The opening also plays normally if you leave it alone.
+
+In **Record**, DFJK note heads and long-note releases use the current universal offset before beat snapping. Adaptive beat snap uses recent key-downs in the same tempo section to help distinguish straight subdivisions from triplets. The fixed beat snap divisor is also available.
+
+**Shift-drag the timeline or the note grid** to highlight a section across all four lanes. The section selection tool offers the same gesture without a modifier. Use **−1 beat** or **+1 beat**, or choose **Place on grid** and click the destination grid line for the first selected note. Moves preserve chords and long-note lengths in beats across tempo changes and support Undo.
+
+Use **Timing → Test BPM** to hear the song with a metronome from the cursor. Adjust tempo and beatmap offset while it plays. The downbeat has a distinct click. The adjustments apply to the active timing point and can be undone.

@@ -510,7 +510,7 @@ import UniformTypeIdentifiers
             if(!zip.file('trimmed-track.wav') || (await zip.file('trimmed-track.wav').async('uint8array')).length!==media.blob.size)
                 throw Error('Trimmed audio missing from exported beatmap');
             const {serialize}=await import('./core.js');
-            const p={...chart.p,title:'Intro check',notes:[{lane:0,t:8000,end:8500}]};
+            const p={...chart.p,title:'Intro check',points:[{t:0,beat:500,meter:4}],notes:[{lane:0,t:8000,end:8500}]};
             const dt=new DataTransfer();
             dt.items.add(new File([serialize(p)],'Intro.osu'));
             dt.items.add(new File([media.blob],p.audioName,{type:'audio/wav'}));
@@ -518,6 +518,99 @@ import UniformTypeIdentifiers
             return true;
             """)
         try await waitFor("document.querySelector('#trackTitle').textContent==='Intro check'")
+        _ = try await evaluate("""
+            const {StudioAudio}=await import('./audio.js');
+            const originalSound=StudioAudio.prototype.sound;
+            window.testClicks=[];
+            StudioAudio.prototype.sound=function(kit, accent, when) {
+                window.testClicks.push({source:this.source,when});
+                return originalSound.call(this,kit,accent,when);
+            };
+            window.restoreClickSound=()=>{ StudioAudio.prototype.sound=originalSound };
+            document.querySelector('#testBpm').click();return true;
+            """)
+        try await waitFor("window.testClicks.length>=2")
+        _ = try await evaluate("""
+            const click=selector=>document.querySelector(selector).click();
+            click('[data-nudge="bpm"][data-step="1"]');click('[data-nudge="offset"][data-step="5"]');
+            const bpm=document.querySelector('#bpm');bpm.value='150';bpm.dispatchEvent(new Event('change'));
+            if(document.querySelector('#testBpm').getAttribute('aria-pressed')!=='true' || document.querySelector('#offset').value!=='5')
+                throw Error('Timing adjustments interrupted the test');
+            window.afterEdits=window.testClicks.length;return true;
+            """)
+        try await waitFor("window.testClicks.length>=window.afterEdits+3")
+        _ = try await evaluate("""
+            const ticks=window.testClicks.slice(window.afterEdits);
+            if(!ticks.every(t=>t.source===window.testClicks[0].source) ||
+               Math.abs((ticks.at(-1).when-ticks.at(-2).when)-.4)>.001)
+                throw Error('New click cadence or continuous song playback failed');
+            document.querySelector('#testBpm').click();window.restoreClickSound();
+            for(let i=0;i<3;i++)document.querySelector('#undo').click();
+            return true;
+            """)
+        for shift in [80,-80,0] {
+            _ = try await evaluate("""
+                document.querySelector('#settings').click();const offset=document.querySelector('#universalOffset');
+                offset.value=shift;offset.dispatchEvent(new Event('change'));
+                document.querySelector('#closeDialog').click();document.querySelector('#rewind').click();
+                document.querySelector('#record').click();return true;
+                """,args:["shift":shift])
+            try await waitFor("document.querySelector('#record').classList.contains('active')")
+            _ = try await evaluate("""
+                const {StudioAudio}=await import('./audio.js');
+                const previous=StudioAudio.prototype.now;
+                let heard=2000;
+                StudioAudio.prototype.now=()=>heard+shift;
+                const key=(type,code)=>window.dispatchEvent(new KeyboardEvent(type,{code,bubbles:true}));
+                try {
+                    key('keydown','KeyF');key('keydown','KeyJ');
+                    heard=2030;key('keyup','KeyJ');
+                    heard=2500;key('keyup','KeyF');
+                    document.querySelector('#record').click();
+                } finally {StudioAudio.prototype.now=previous}
+                await window.phaseformSaveBeforeQuit();
+                const {chart}=await (await import('./storage.js')).restore();
+                const hold=chart.p.notes.find(n=>n.lane===1), tap=chart.p.notes.find(n=>n.lane===2);
+                if(hold?.t!==2000 || hold.end!==2500 || tap?.t!==2000 || tap.end!==null)
+                    throw Error('Calibration '+shift+' recorded incorrect heads or release: '+JSON.stringify(chart.p.notes));
+                if(shift!==0){document.querySelector('#undo').click();document.querySelector('#undo').click();}
+                return true;
+                """,args:["shift":shift])
+        }
+        _ = try await evaluate("""
+            const wave=document.querySelector('#wave'), rect=wave.getBoundingClientRect();
+            // Synthetic pointer events have no live OS pointer to capture.
+            wave.setPointerCapture=()=>{};
+            const event=(name,ms)=>wave.dispatchEvent(new PointerEvent(name,{pointerId:71,shiftKey:true,
+                button:0,bubbles:true,clientX:rect.left+rect.width*ms/11000,clientY:rect.top+rect.height/2}));
+            event('pointerdown',1700);event('pointermove',2300);event('pointerup',2300);delete wave.setPointerCapture;
+            if(document.querySelector('#sectionInfo').textContent!=='2 notes selected') throw Error('Section selection failed');
+            document.querySelector('#laterBeat').click();
+            await window.phaseformSaveBeforeQuit();
+            const {restore}=await import('./storage.js');
+            const check=async(t,end)=>{
+                const notes=(await restore()).chart.p.notes;
+                return notes.find(n=>n.lane===1)?.t===t && notes.find(n=>n.lane===1)?.end===end && notes.find(n=>n.lane===2)?.t===t;
+            };
+            if(!await check(2500,3000)) throw Error('Section shift broke the chord or long note');
+            document.querySelector('#rewind').click();document.querySelector('#placeSection').click();
+            const grid=document.querySelector('#grid'), box=grid.getBoundingClientRect();
+            const {geometry}=await import('./render.js'), {chart}=await restore();
+            const g=geometry(grid,{p:chart.p,desktop:true,prefs:{speed:1,rate:1,sv:true}},0);
+            grid.dispatchEvent(new PointerEvent('pointerdown',{button:0,bubbles:true,clientX:box.left+g.left+g.col/2,clientY:box.top+g.y(500)}));
+            await window.phaseformSaveBeforeQuit();
+            if(!await check(500,1000)) throw Error('Placing selection on a chosen beat failed');
+            return true;
+            """)
+        try await snapshot("editor-section")
+        _ = try await evaluate("""
+            document.querySelector('#clearSection').click();
+            for(let i=0;i<4;i++)document.querySelector('#undo').click();
+            await window.phaseformSaveBeforeQuit();
+            const {chart}=await (await import('./storage.js')).restore();
+            if(chart.p.notes.length!==1 || chart.p.notes[0].t!==8000) throw Error('Section undo failed');
+            return true;
+            """)
         player.command("dockSongs")
         try await waitFor("document.body.classList.contains('selecting')")
         _ = try await evaluate("document.querySelector('#dockPlay').click();document.querySelector('#songPlay').click();return true")
@@ -537,6 +630,7 @@ import UniformTypeIdentifiers
             if(document.querySelector('#finalGrade')?.textContent!=='SS') throw Error('Skipping changed long-note scoring');
             return true;
             """)
+        print("Verified calibrated DFJK recording, live tempo and offset adjustments, section placement and undo.")
         print("Verified MP3 trim, preview, copy, export, intro skip and full-grade scoring.")
         print("Verified embedded front-cover selection, framing, previews, PNG persistence and export.")
         print("Verified song search, bundled charts, library persistence, in-game controls, exclusive Play and Edit modes, pause/resume/retry, bundled demo, MP3 analysis, DFJK tap and hold recording, native file export, autosave, calibration preference and gameplay.")

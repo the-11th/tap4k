@@ -1,42 +1,50 @@
-// Use an onset envelope sampled at roughly 200 Hz. Adjacent stereo samples are
-// combined by the decoder before this worker receives its mono input.
+// Measure attacks per channel before combining them so stereo phase cannot cancel a beat.
 export function analyze(samples, sr) {
-  const hop = Math.max(1, Math.round(sr / 200)), rate = sr / hop,
-        n = Math.ceil(samples.length / hop), env = new Float32Array(n);
-  const waveform = new Float32Array(360);
-  let low = 0, prevLow = 0, prevHigh = 0, mean = 0;
+  const channels = Array.isArray(samples) ? samples : [samples];
+  const hop = Math.max(1, Math.round(sr / 200)), rate = sr / hop;
+  const length = channels[0].length, n = Math.ceil(length / hop);
+  const env = new Float32Array(n), waveform = new Float32Array(360);
+  const peakLevel = new Float32Array(n);
   const alpha = 1 - Math.exp(-2 * Math.PI * 180 / sr);
-  for (let f = 0; f < n; f++) {
-    let bass = 0, high = 0, peak = 0;
-    for (let i = f * hop; i < Math.min(samples.length, (f + 1) * hop); i++) {
-      const s = samples[i];
-      low += alpha * (s - low);
-      bass += low * low;
-      high += (s - low) ** 2;
-      peak = Math.max(peak, Math.abs(s))
-    }
-    const l = Math.log1p(40 * Math.sqrt(bass / hop)), h = Math.log1p(30 * Math.sqrt(high / hop));
-    env[f] = Math.max(0, l - prevLow) * 1.8 + Math.max(0, h - prevHigh);
-    prevLow = l;
-    prevHigh = h;
-    mean += env[f];
-    const j = Math.floor(f / n * waveform.length);
-    waveform[j] = Math.max(waveform[j], peak);
-  }
-  mean /= n;
-  const peaks = [];
-  let last = -9;
-  for (let i = 1; i < n - 1; i++)
-    if (env[i] >= env[i - 1] && env[i] > env[i + 1] && env[i] > Math.max(.015, mean * 1.6)) {
-      if (i - last > 5) {
-        peaks.push(i);
-        last = i
-      } else if (env[i] > env[last]) {
-        peaks[peaks.length - 1] = i;
-        last = i
+  for (const channel of channels) {
+    let low = 0, prevLow = 0, prevHigh = 0;
+    for (let f = 0; f < n; f++) {
+      let bass = 0, high = 0, peak = 0;
+      for (let i = f * hop; i < Math.min(length, (f+1)*hop); i++) {
+        const sample = channel[i];
+        low += alpha * (sample-low);
+        bass += low*low;
+        high += (sample-low)**2;
+        peak = Math.max(peak, Math.abs(sample));
       }
+      const l = Math.log1p(40*Math.sqrt(bass/hop)), h = Math.log1p(30*Math.sqrt(high/hop));
+      env[f] += (Math.max(0,l-prevLow)*1.8 + Math.max(0,h-prevHigh)) / channels.length;
+      prevLow = l; prevHigh = h;
+      peakLevel[f] = Math.max(peakLevel[f],peak);
+      const bin = Math.floor(f/n * waveform.length);
+      waveform[bin] = Math.max(waveform[bin],peak);
     }
-  const timing = detectTiming(peaks, env, rate);
+  }
+  const frames = [];
+  let localMean = 0;
+  for (let i = 0; i < n-1; i++) {
+    if (env[i] >= (env[i-1] || 0) && env[i] > env[i+1] && env[i] > Math.max(.006,localMean*1.6)) {
+      if (!frames.length || i - frames.at(-1) > 5) frames.push(i);
+      else if (env[i] > env[frames.at(-1)]) frames[frames.length-1] = i;
+    }
+    localMean += (env[i]-localMean) * .012;
+  }
+  // Recover sub-hop onset positions for sharp attacks. Keep the envelope weights for tempo voting.
+  const weights = new Map();
+  const peaks = frames.map(f => {
+    const start = f*hop, gate = peakLevel[f]*.2;
+    let at = start;
+    while (at < Math.min(start+hop-1,length-1) && channels.every(channel => Math.abs(channel[at]) < gate)) at++;
+    const index = at/hop;
+    weights.set(index,env[f]);
+    return index;
+  });
+  const timing = detectTiming(peaks, weights, rate);
   const first = timing[0];
   return {
     waveform,
@@ -47,7 +55,7 @@ export function analyze(samples, sr) {
   };
 }
 
-function estimate(peaks, env, rate) {
+function estimate(peaks, weights, rate) {
   if (peaks.length < 5 || peaks.at(-1) - peaks[0] < rate * 1.6) return null;
   // Vote for consistent intervals spanning both neighboring and distant onsets.
   const votes = new Float64Array(1801);
@@ -58,7 +66,7 @@ function estimate(peaks, env, rate) {
         const bpm = 60 * count / dt;
         if (bpm < 55 || bpm > 235) continue;
         const center = Math.round((bpm - 55) * 10),
-              weight = Math.sqrt(env[peaks[i]] * env[peaks[j]]) / Math.sqrt(count);
+              weight = Math.sqrt(weights.get(peaks[i]) * weights.get(peaks[j])) / Math.sqrt(count);
         for (let d = -10; d <= 10; d++) {
           const k = center + d;
           if (k >= 0 && k < votes.length) votes[k] += weight * (1 - Math.abs(d) / 11)
@@ -81,7 +89,7 @@ function estimate(peaks, env, rate) {
       const bpm = 55 + v / 10 + delta, period = rate * 60 / bpm;
       let x = 0, y = 0, w = 0;
       for (const i of sampled) {
-        const angle = i / period * Math.PI * 2, amp = env[i];
+        const angle = i / period * Math.PI * 2, amp = weights.get(i);
         x += Math.cos(angle) * amp;
         y += Math.sin(angle) * amp;
         w += amp
@@ -107,7 +115,7 @@ function estimate(peaks, env, rate) {
           hist = new Float64Array(bins);
     for (const i of sampled) {
       const bin = Math.round(((i * 1000 / rate) % period) / period * bins) % bins;
-      for (let d = -3; d <= 3; d++) hist[(bin + d + bins) % bins] += env[i] * (4 - Math.abs(d));
+      for (let d = -3; d <= 3; d++) hist[(bin + d + bins) % bins] += weights.get(i) * (4 - Math.abs(d));
     }
     let strongestBin = -1;
     for (let j = 0; j < bins; j++) {
@@ -127,7 +135,7 @@ function estimate(peaks, env, rate) {
     const time = index * 1000 / rate, beat = Math.round((time - best.offset) / originalPeriod);
     if (Math.abs(time - (best.offset + beat * originalPeriod)) > Math.min(32, originalPeriod * .09))
       continue;
-    const w = env[index];
+    const w = weights.get(index);
     weight += w;
     sx += w * beat;
     sy += w * time;
@@ -161,7 +169,7 @@ function lowerBound(values, x) {
   }
   return lo;
 }
-function detectTiming(peaks, env, rate) {
+function detectTiming(peaks, weights, rate) {
   if (peaks.length < 5) return [];
   const local = (start, end) =>
       peaks.slice(lowerBound(peaks, start * rate), lowerBound(peaks, end * rate));
@@ -170,7 +178,7 @@ function detectTiming(peaks, env, rate) {
   // syncopated measure. Refit each accepted section using its full interior.
   const width = Math.min(7, Math.max(2.6, (finish - begin) / 5)), step = width / 4, runs = [];
   for (let start = begin; start + width <= finish + .001; start += step) {
-    const estimateHere = estimate(local(start, start + width), env, rate);
+    const estimateHere = estimate(local(start, start + width), weights, rate);
     if (!estimateHere || estimateHere.confidence < .18) continue;
     const previous = runs.at(-1), center = start + width / 2;
     if (previous && nearTempo(previous.bpm, estimateHere.bpm)) {
@@ -189,13 +197,13 @@ function detectTiming(peaks, env, rate) {
       stable.push(run);
   }
   if (stable.length < 2) {
-    const result = estimate(peaks, env, rate);
+    const result = estimate(peaks, weights, rate);
     return result ? [{...result, t: firstBeat(result, begin * 1000)}] : [];
   }
   const fits = stable.map((r, i) => {
     const first = i ? r.first - step : begin,
           last = i === stable.length - 1 ? finish : r.last + step;
-    const fit = estimate(local(first, last + .001), env, rate);
+    const fit = estimate(local(first, last + .001), weights, rate);
     return fit && nearTempo(fit.bpm, r.bpm) ? fit : r.best;
   });
   return fits.map((fit, i) => {
@@ -213,7 +221,7 @@ function detectTiming(peaks, env, rate) {
       let loss = 0;
       for (const index of nearby) {
         const ms = index / rate * 1000;
-        loss += env[index] * residual(ms, ms < t - 12 ? prev : fit)
+        loss += weights.get(index) * residual(ms, ms < t - 12 ? prev : fit)
       }
       // Penalize unsupported beats, including half/double-time transitions.
       for (const [f, a, b] of [[prev, lo, t], [fit, t, hi]]) {

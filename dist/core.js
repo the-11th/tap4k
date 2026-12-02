@@ -22,23 +22,36 @@ export function partitionPoint(items, inPrefix) {
 export function section(t, points) {
   return points[Math.max(0, partitionPoint(points, p => p.t <= t) - 1)];
 }
-export function snap(t, points, mode, max = Infinity) {
+const adaptiveDivisors = [1, 2, 3, 4, 6, 8, 12, 16];
+// Infer a local subdivision from recent independent key-downs in this tempo section.
+export function recordingDivision(t, points, attacks) {
+  const p = section(t, points);
+  const recent = attacks.filter(a => a >= p.t && a >= t - p.beat * 3 && a < t);
+  if (recent.length < 3) return 0;
+  return adaptiveDivisors.find(d => {
+    const step = p.beat / d, tolerance = Math.min(20, step * .18);
+    return recent.every(a => Math.abs(a - p.t - Math.round((a-p.t)/step)*step) <= tolerance);
+  }) || 0;
+}
+export function snap(t, points, mode, max = Infinity, hint = 0) {
   if (t < 0) return 0;
   if (mode === 'off') return Math.round(clamp(t, 0, max));
   const p = section(t, points), beat = p.beat;
   const candidate = d => p.t + Math.round((t - p.t) * d / beat) * beat / d;
   let v;
   if (mode === 'smart') {
-    const ds = [1, 2, 3, 4, 6, 8, 12, 16];
+    const ds = adaptiveDivisors;
     // Prefer simple rhythms when input is ambiguous, without swallowing an
     // accurately played fine subdivision at high tempos.
     const cost = d => Math.abs(t - candidate(d)) + Math.log2(d) * Math.min(2.6, beat / 205);
     const divisor = ds.reduce((best, d) => cost(d) < cost(best) ? d : best, 1);
     v = candidate(divisor);
+    if (hint && Math.abs(t-v) > 2 && Math.abs(t-candidate(hint)) <= Math.min(18, beat/hint*.18))
+      v = candidate(hint);
   } else
     v = candidate(Number(mode));
   const next = points.find(q => q.t > t);
-  if (next && v > next.t) v = next.t;
+  if (next && (v > next.t || next.t - t < Math.abs(t - v))) v = next.t;
   return Math.round(clamp(v, 0, max));
 }
 export function collision(a, notes, skip = a.id) {
@@ -46,8 +59,8 @@ export function collision(a, notes, skip = a.id) {
       b => b.id !== skip && a.lane === b.lane &&
           (a.t === b.t || (a.t < b.t ? (a.end ?? a.t) > b.t : (b.end ?? b.t) > a.t)));
 }
-export function recorded(lane, start, stop, threshold, points, grid, max) {
-  const t = snap(start, points, grid, max), tail = snap(stop, points, grid, max);
+export function recorded(lane, start, stop, threshold, points, grid, max, hint = 0) {
+  const t = snap(start, points, grid, max, hint), tail = snap(stop, points, grid, max, section(start, points) === section(stop, points) ? hint : 0);
   return {id: id(), lane, t, end: stop - start >= threshold && tail > t ? tail : null};
 }
 export function fmt(t, precise = false) {

@@ -1,4 +1,5 @@
-import {clamp, id, section, snap, collision, recorded, fmt, grade, maniaRank, hitWindows, addPracticeScore, pointsFor, divisors, demoProject, serialize} from './core.js';
+import {shiftSection} from './section-edit.js';
+import {clamp, id, section, recordingDivision, snap, collision, recorded, fmt, grade, maniaRank, hitWindows, addPracticeScore, pointsFor, divisors, demoProject, serialize} from './core.js';
 import {loadMediaAssets, sampleNames, waveFile} from './samples.js';
 import {icons} from './icons.js';
 import {coverTitles, coverPath, coverFilename, readCoverImage} from './covers.js';
@@ -66,6 +67,8 @@ const s = {
   pressed: new Map(),
   judged: new Set(),
   selected: null,
+  sectionIds: new Set(),
+  sectionRange: null,
   ghost: null,
   peaks: [],
   metro: false
@@ -75,7 +78,8 @@ let sound, buffer, media,
     initial = true, saveChain = Promise.resolve(), dirty = false, toastTimer, starting = false;
 let pendingPlay = Promise.resolve();
 let assets = {samples: new Map()}, lastChord = null;
-const keyStamps = new Map();
+const recordHints = new Map();
+const recentAttacks = [];
 const keyboardDown = new Set();
 let pausedHoldKeys = [];
 let score, run, feedbackTimer, previewIndex = 0, previewNotes = [], nextMetro = null,
@@ -106,7 +110,9 @@ function msg(str) {
   toastTimer = setTimeout(() => $('toast').classList.remove('show'), 3200)
 }
 function now(stamp) {
-  return s.running ? clamp(sound.now(stamp), 0, s.duration) : s.pos
+  if (!s.running) return s.pos;
+  const time = sound.now(stamp);
+  return clamp(s.running === 'record' ? sound.musicPosition(time) : time, 0, s.duration);
 }
 function chartClock(stamp) {
   return s.running ? sound.now(stamp) : s.pos;
@@ -192,6 +198,7 @@ function refresh() {
   document.body.classList.toggle('keep-meter-space', prefs.showErrorMeter);
   $('editorCover').hidden = !media || !!media.archive || !!media.chartPath || bundledSongs.has(s.p.libraryKey);
   $('editorTrim').hidden = $('editorCover').hidden;
+  updateSectionControls();
   $('toolset').hidden = practice;
   $('record').hidden = practice;
   $('metro').hidden = practice;
@@ -208,8 +215,12 @@ function refresh() {
   $('speed').value = prefs.speed;
   $('speedRead').textContent = Number(prefs.speed).toFixed(1) + '×';
   $('speed').style.setProperty('--range-fill', (prefs.speed - .5) / 2.5 * 100 + '%');
-  $('metro').classList.toggle('on', s.metro);
-  $('metro').setAttribute('aria-pressed', s.metro);
+  const testing = s.running === 'timing';
+  $('testBpm').textContent = testing ? 'Stop BPM test' : 'Test BPM';
+  $('testBpm').setAttribute('aria-pressed', testing);
+  $('timingNudges').hidden = !testing;
+  $('metro').classList.toggle('on', s.metro || testing);
+  $('metro').setAttribute('aria-pressed', s.metro || testing);
   $('undo').disabled = !history.length || !!s.running;
   $('redo').disabled = !future.length || !!s.running;
   document.querySelectorAll('[data-tool]')
@@ -229,6 +240,7 @@ function commit(before) {
   if (history.length > 100) history.shift();
   future = [];
   s.p.notes.sort((a, b) => a.t - b.t || a.lane - b.lane);
+  syncSectionRange();
   invalidateChart(s.p);
   ratedChart = null;
   schedule();
@@ -238,6 +250,7 @@ function revert(from, to) {
   if (!from.length || s.running) return;
   to.push(snapshot());
   Object.assign(s.p, from.pop());
+  syncSectionRange();
   invalidateChart(s.p);
   ratedChart = null;
   s.selected = null;
@@ -305,6 +318,7 @@ function mappedSound(n, when) {
 function setProject(p, m, b, peaks, pos, mode = 'edit') {
   pause(false);
   p.libraryKey ||= p.demo ? 'violet-horizon' : id();
+  clearSection();
   s.p = p;
   media = m;
   buffer = b;
@@ -468,9 +482,11 @@ async function start(kind) {
     previewNotes = [...s.p.notes].sort((a, b) => a.t - b.t);
     previewIndex = previewNotes.findIndex(n => n.t >= s.pos);
     if (previewIndex < 0) previewIndex = previewNotes.length;
+    scheduledClicks.clear();
+    clickFloor = -Infinity;
     nextMetro = null;
     const rate = kind === 'practice' ? prefs.rate : 1,
-          lead = kind !== 'play' && prefs.countIn ? section(s.pos, s.p.points) : null;
+          lead = (kind === 'practice' || kind === 'record') && prefs.countIn ? section(s.pos, s.p.points) : null;
     leadStart = lead ? {pos: s.pos, beat: lead.beat} : null;
     displayCount = null;
     const delay = lead ? lead.beat * lead.meter / 1000 / rate + Math.max(0, -prefs.universalOffset / 1000) :
@@ -480,7 +496,8 @@ async function start(kind) {
       for (let i = lead.meter; i > 0; i--)
         sound.sound('Rim', i === 1, sound.timeForNote(s.pos - i * lead.beat));
     }
-    keyStamps.clear();
+    recordHints.clear();
+    recentAttacks.length = 0;
     lastChord = null;
     s.running = kind;
     s.pressed.clear();
@@ -509,7 +526,7 @@ function pause(save = true) {
       keyboardDown.has(key) && run.holds.get(prefs.mirror ? 3-key : key)?.down);
     for (const hold of run.holds.values()) hold.down = false
   } else
-    for (const l of [...s.pressed.keys()]) release(l, clamp(chartClock(), 0, s.duration), true);
+    for (const l of [...s.pressed.keys()]) release(l, chartClock(), true);
   s.pos = t;
   s.running = '';
   $('skipIntro').hidden = true;
@@ -538,17 +555,23 @@ function seek(t) {
   if (!initial) schedule()
 }
 function press(l, stamp) {
-  if (library?.visible || busy || dialog.open || pauseScreen.open || s.pressed.has(l) || leadStart) return;
+  if (library?.visible || busy || dialog.open || pauseScreen.open || s.pressed.has(l)) return;
   let t = chartClock(stamp);
+  if (leadStart && (s.running !== 'record' || sound.musicPosition(t) < leadStart.pos)) return;
   if (s.running === 'record') {
-    t = clamp(t, 0, s.duration);
-    if (lastChord && l !== lastChord.lane && Math.abs(stamp - lastChord.stamp) <= 20)
+    t = clamp(sound.musicPosition(t), 0, s.duration);
+    const chordWindow = Math.min(20, section(t, s.p.points).beat / 32);
+    if (lastChord && !lastChord.lanes.has(l) && Math.abs(stamp - lastChord.stamp) <= chordWindow) {
       t = lastChord.t;
-    else
-      lastChord = {t, stamp, lane: l};
+      lastChord.lanes.add(l);
+    } else {
+      lastChord = {t, stamp, lanes:new Set([l]), hint:recordingDivision(t, s.p.points, recentAttacks)};
+      recentAttacks.push(t);
+      if (recentAttacks.length > 8) recentAttacks.shift();
+    }
+    recordHints.set(l, lastChord.hint);
   }
   s.pressed.set(l, t);
-  keyStamps.set(l, stamp);
   syncKeys();
   const n = s.running === 'practice' ? playPress(prefs.mirror ? 3 - l : l, t) : null;
   if (sound?.ctx.state === 'running') {
@@ -562,13 +585,13 @@ function release(l, time, absolute = false) {
   if (!s.pressed.has(l)) return;
   const a = s.pressed.get(l);
   let t = absolute ? time : chartClock(time);
-  if (s.running === 'record' && !absolute && keyStamps.has(l))
-    t = clamp(a + Math.max(0, time - keyStamps.get(l)), 0, s.duration);
-  keyStamps.delete(l);
+  if (s.running === 'record') t = clamp(sound.musicPosition(t), 0, s.duration);
+  const hint = recordHints.get(l);
+  recordHints.delete(l);
   s.pressed.delete(l);
   syncKeys();
   if (s.running === 'record') {
-    const n = recorded(l, a, t, prefs.threshold, s.p.points, gridMode(), s.duration);
+    const n = recorded(l, a, t, prefs.threshold, s.p.points, gridMode(), s.duration, hint);
     if (!collision(n, s.p.notes)) {
       const before = snapshot();
       s.p.notes.push(n);
@@ -677,7 +700,73 @@ function showResults() {
     start('practice')
   };
 }
+let rangeGesture = null, placingSection = false;
+function clearSection() {
+  s.sectionIds.clear();
+  s.sectionRange = rangeGesture = null;
+  placingSection = false;
+  if (s.tool === 'range') s.tool = 'select';
+}
+function syncSectionRange() {
+  if (!s.sectionIds.size) return;
+  const heads = s.p.notes.filter(n => s.sectionIds.has(n.id));
+  s.sectionIds = new Set(heads.map(n => n.id));
+  s.sectionRange = heads.length ? [heads[0].t, heads.at(-1).t] : null;
+}
+function updateSectionControls() {
+  const count = s.sectionIds.size;
+  $('sectionEdit').hidden = s.mode !== 'edit' || !!s.running || (!count && s.tool !== 'range');
+  $('sectionMoves').hidden = !count;
+  $('sectionInfo').textContent = placingSection ? 'Click a grid line for the first selected note.' :
+      s.tool === 'range' ? 'Drag across the timeline or note grid.' : count + (count === 1 ? ' note selected' : ' notes selected');
+}
+function moveSection(options) {
+  if (s.running || s.mode !== 'edit' || !s.sectionIds.size) return;
+  try {
+    const moved = shiftSection(s.p.notes, s.sectionIds, s.p.points, s.duration, options);
+    const before = snapshot();
+    s.p.notes = moved;
+    placingSection = false;
+    commit(before);
+  } catch (error) { msg(error.message); }
+}
+$('earlierBeat').onclick = () => moveSection({beats:-1});
+$('laterBeat').onclick = () => moveSection({beats:1});
+$('placeSection').onclick = () => { placingSection = !placingSection; updateSectionControls(); };
+$('clearSection').onclick = () => { clearSection(); refresh(); };
+function rangeTime(event, canvas) {
+  const pt = localXY(event, canvas);
+  return clamp(canvas === wave ? pt.x / wave.clientWidth * s.duration :
+      geometry(grid, s, s.pos).time(pt.y), 0, s.duration);
+}
+function beginRange(event, canvas) {
+  if (s.tool !== 'range' && !event.shiftKey) return false;
+  const anchor = rangeTime(event, canvas);
+  rangeGesture = {canvas, anchor, pointer:event.pointerId};
+  s.sectionRange = [anchor,anchor];
+  s.sectionIds.clear();
+  placingSection = false;
+  s.selected = null;
+  canvas.setPointerCapture(event.pointerId);
+  dirty = true;
+  return true;
+}
+function extendRange(event, canvas, finish = false) {
+  if (rangeGesture?.canvas !== canvas || rangeGesture.pointer !== event.pointerId) return false;
+  const time = rangeTime(event, canvas), anchor = rangeGesture.anchor;
+  s.sectionRange = [Math.min(time,anchor), Math.max(time,anchor)];
+  dirty = true;
+  if (finish) {
+    const [a,b] = s.sectionRange;
+    s.sectionIds = new Set(s.p.notes.filter(n => n.t >= a && n.t <= b).map(n => n.id));
+    rangeGesture = null;
+    if (!s.sectionIds.size) { s.sectionRange = null; msg('No note heads in this section.'); }
+    chooseTool('select');
+  }
+  return true;
+}
 function chooseTool(t) {
+  placingSection = false;
   s.tool = t;
   if (t !== 'select') s.selected = null;
   grid.style.cursor = t === 'select' ? 'default' : 'crosshair';
@@ -704,9 +793,18 @@ function metronomeBeat(from) {
   return next && next.t <= time ? {time: next.t, accent: true} :
                                   {time, accent: beat % point.meter === 0};
 }
+const scheduledClicks = new Map();
+let clickFloor = -Infinity;
+function resetClicks() {
+  const current = sound?.ctx.currentTime ?? 0;
+  for (const [voice, when] of scheduledClicks) if (when > current) voice.stop();
+  scheduledClicks.clear();
+  nextMetro = null;
+  clickFloor = current + .001;
+}
 function scheduleBacking() {
   const current = sound.ctx.currentTime, horizon = current + .09;
-  if (s.running !== 'practice' && prefs.autoSound) {
+  if (s.running !== 'practice' && s.running !== 'timing' && prefs.autoSound) {
     while (previewIndex < previewNotes.length) {
       const n = previewNotes[previewIndex], when = sound.timeForNote(n.t);
       if (when > horizon) break;
@@ -714,19 +812,23 @@ function scheduleBacking() {
       if (when >= current - .035) mappedSound(n, when);
     }
   }
-  if (s.mode !== 'edit' || !s.metro) { nextMetro = null; return }
+  if (s.mode !== 'edit' || (!s.metro && s.running !== 'timing')) { nextMetro = null; return }
+  for (const [voice, when] of scheduledClicks) if (when <= current) scheduledClicks.delete(voice);
   const earliest = Math.max(sound.offset,
-      sound.offset + (current - .035 - sound.anchor - sound.universalOffset / 1000) * 1000 * sound.rate);
+      sound.offset + (Math.max(clickFloor, current - .035) - sound.anchor - sound.universalOffset / 1000) * 1000 * sound.rate);
   if (!nextMetro || nextMetro.time < earliest) nextMetro = metronomeBeat(earliest);
   while (nextMetro.time < s.duration && sound.timeForNote(nextMetro.time) <= horizon) {
-    sound.sound('Rim', nextMetro.accent, sound.timeForNote(nextMetro.time));
+    const when = sound.timeForNote(nextMetro.time);
+    const voice = sound.sound(nextMetro.accent ? 'Glass' : 'Rim', nextMetro.accent, when);
+    scheduledClicks.set(voice, when);
     nextMetro = metronomeBeat(nextMetro.time + .001);
   }
 }
 let lastTransportUpdate = -Infinity;
 function loop(frameTime) {
   if (library?.visible) return;
-  const chart = chartClock();
+  const transport = chartClock();
+  const chart = s.running === 'record' ? sound.musicPosition(transport) : transport;
   let t = clamp(chart, 0, s.duration);
   const hideSkip = !canSkipIntro(chart);
   if ($('skipIntro').hidden !== hideSkip) $('skipIntro').hidden = hideSkip;
@@ -749,7 +851,7 @@ function loop(frameTime) {
   }
   if (s.running) {
     if (s.running === 'practice') progressPlay(chart);
-    if (t >= s.duration - 1 && sound.musicPosition(chart) >= s.duration - 1) {
+    if (t >= s.duration - 1 && sound.musicPosition(transport) >= s.duration - 1) {
       const finishedPractice = s.running === 'practice';
       if (finishedPractice) progressPlay(Infinity);
       pause();
@@ -761,7 +863,7 @@ function loop(frameTime) {
     // can update less often without invalidating WebKit layout on every game frame.
     if (dirty || frameTime - lastTransportUpdate >= 50) {
       timeUI(t, chart);
-      if (s.mode === 'edit') waveform(wave, s.peaks, t, s.duration, s.p.points);
+      if (s.mode === 'edit') waveform(wave, s.peaks, t, s.duration, s.p.points, s.sectionRange);
       lastTransportUpdate = frameTime;
     }
     renderGrid(grid, s, chart);
@@ -786,10 +888,17 @@ function hitAt(l, yy, geo) {
 grid.onpointerdown = e => {
   if (e.button !== 0 || s.running || s.mode !== 'edit' || busy) return;
   grid.focus();
+  if (beginRange(e,grid)) return;
   const g = geometry(grid, s, s.pos), pt = localXY(e, grid),
         l = Math.floor((pt.x - g.left) / g.col);
   if (l < 0 || l > 3 || pt.y > g.hit + 10) return;
   const at = hitAt(l, pt.y, g), raw = clamp(g.time(pt.y), 0, s.duration);
+  if (placingSection) {
+    moveSection({target:snap(raw,s.p.points,prefs.div,s.duration)});
+    return;
+  }
+  clearSection();
+  updateSectionControls();
   if (s.tool === 'erase') {
     if (at) {
       s.selected = at.n.id;
@@ -824,6 +933,7 @@ grid.onpointerdown = e => {
   dirty = true;
 };
 grid.onpointermove = e => {
+  if (extendRange(e,grid)) return;
   if (!drag) return;
   const g = geometry(grid, s, s.pos), pt = localXY(e, grid),
         l = clamp(Math.floor((pt.x - g.left) / g.col), 0, 3),
@@ -844,7 +954,8 @@ grid.onpointermove = e => {
   s.ghost = n;
   dirty = true;
 };
-grid.onpointerup = () => {
+grid.onpointerup = e => {
+  if (extendRange(e,grid,true)) return;
   if (!drag) return;
   const n = s.ghost, b = drag.before, old = drag.note, kind = drag.kind;
   drag = null;
@@ -864,6 +975,7 @@ grid.onpointerup = () => {
   commit(b)
 };
 grid.onpointercancel = () => {
+  if (rangeGesture) { clearSection(); refresh(); }
   drag = null;
   s.ghost = null;
   dirty = true
@@ -878,14 +990,17 @@ function waveSeek(e) {
   seek((e.clientX - r.left) / r.width * s.duration)
 }
 wave.onpointerdown = e => {
-  if (!busy) {
+  if (!busy && s.mode === 'edit' && e.button === 0) {
+    if (!s.running && beginRange(e,wave)) return;
     wave.setPointerCapture(e.pointerId);
     waveSeek(e)
   }
 };
 wave.onpointermove = e => {
-  if (wave.hasPointerCapture(e.pointerId)) waveSeek(e)
+  if (!extendRange(e,wave) && wave.hasPointerCapture(e.pointerId)) waveSeek(e)
 };
+wave.onpointerup = e => extendRange(e,wave,true);
+wave.onpointercancel = () => { if (rangeGesture) { clearSection(); refresh(); } };
 wave.onkeydown = e => {
   if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
     e.preventDefault();
@@ -1110,7 +1225,7 @@ $('shortcuts').onclick = () => modal(
     'Controls',
     s.mode === 'practice' ?
         '<ul><li><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Hit notes at the judgement line. Release long notes at the tail.</li><li><kbd>Space</kbd> Skip an available intro, or play / pause.</li><li><kbd>Esc</kbd> Pause.</li><li><kbd>R</kbd> Retry from the start.</li></ul>' :
-        '<ul><li><kbd>Space</kbd> Play or pause from the cursor.</li><li><kbd>R</kbd> Start or stop recording.</li><li><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Press for taps and hold for long notes (LNs).</li><li><kbd>V</kbd> Select. Drag a note to move it or drag its far end to resize a hold. Double-click a note for exact times and hitsounds.</li><li><kbd>B</kbd> Draw. Click the grid for a tap or drag for a hold.</li><li><kbd>E</kbd> Erase. <kbd>Delete</kbd> removes the selection.</li><li>Scroll the playfield or use the arrow keys to move by half a beat. Hold Shift for four beats.</li><li><kbd>⌘/Ctrl Z</kbd> Undo. Add Shift to redo.</li><li>Click or drag the waveform to seek.</li></ul>');
+        '<ul><li><kbd>Space</kbd> Play or pause from the cursor.</li><li><kbd>R</kbd> Start or stop recording.</li><li><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Press for taps and hold for long notes (LNs).</li><li><kbd>V</kbd> Select. Drag a note to move it or drag its far end to resize a hold. Double-click a note for exact times and hitsounds.</li><li><kbd>B</kbd> Draw. Click the grid for a tap or drag for a hold.</li><li><kbd>E</kbd> Erase. <kbd>Delete</kbd> removes the selection.</li><li>Scroll the playfield or use the arrow keys to move by half a beat. Hold Shift for four beats.</li><li><kbd>⌘/Ctrl Z</kbd> Undo. Add Shift to redo.</li><li>Click or drag the waveform to seek. Shift-drag the waveform or grid to select a section, then move it by one beat or place its first note on a grid line.</li></ul>');
 grid.ondblclick = e => {
   if (s.running || s.mode !== 'edit' || s.tool !== 'select') return;
   const g = geometry(grid, s, s.pos), pt = localXY(e, grid),
@@ -1258,23 +1373,42 @@ function timingModal() {
   };
 }
 $('timingMore').onclick = timingModal;
-for (const k of ['bpm', 'offset'])
-  $(k).onchange = () => {
-    pause();
-    const b = snapshot(), p = section(s.pos, s.p.points), v = Number($(k).value);
-    if (!$(k).value || !Number.isFinite(v) || (k === 'bpm' && (v < 15 || v > 999)) ||
-        (k === 'offset' && (v > s.duration || s.p.points.some(q => q !== p && q.t === v)))) {
-      refresh();
-      msg('Enter a valid tempo or unique timing offset.');
-      return
-    }
-    if (k === 'bpm')
-      p.beat = 60000 / v;
-    else
-      p.t = Math.round(v);
-    s.p.points.sort((a, b) => a.t - b.t);
-    commit(b)
+function editTimingValue(key, point, value) {
+  const isTempo = key === 'bpm';
+  const offset = Math.round(value);
+  if (!Number.isFinite(value) || (isTempo ? value < 15 || value > 999 :
+      offset > s.duration || s.p.points.some(other => other !== point && other.t === offset))) {
+    msg('Enter a valid tempo or unique timing offset.');
+    return false;
+  }
+  const before = snapshot();
+  if (isTempo) point.beat = 60000 / value;
+  else point.t = offset;
+  s.p.points.sort((a,b) => a.t-b.t);
+  resetClicks();
+  commit(before);
+  return true;
+}
+for (const key of ['bpm','offset']) {
+  const input = $(key);
+  let focusedPoint;
+  input.onfocus = () => { focusedPoint = section(now(), s.p.points); };
+  input.onblur = () => { focusedPoint = null; lastBeatSection = null; dirty = true; };
+  input.onchange = () => {
+    const point = s.p.points.includes(focusedPoint) ? focusedPoint : section(now(),s.p.points);
+    const value = input.valueAsNumber;
+    if (s.running !== 'timing') pause();
+    if (!editTimingValue(key,point,value))
+      input.value = key === 'bpm' ? +(60000/point.beat).toFixed(2) : point.t;
   };
+}
+$('timingNudges').onclick = event => {
+  const button = event.target.closest('[data-nudge]');
+  if (!button || s.running !== 'timing') return;
+  const point = section(now(),s.p.points), key = button.dataset.nudge;
+  const value = key === 'bpm' ? +(60000/point.beat).toFixed(2) : point.t;
+  editTimingValue(key,point,value + Number(button.dataset.step));
+};
 function chooseChart(names) {
   return new Promise(resolve => {
     modal(
@@ -1514,7 +1648,10 @@ $('play').onclick = () => {
   else start(s.mode === 'practice' ? 'practice' : 'play');
 };
 $('record').onclick = () => start('record');
+$('testBpm').onclick = () => start('timing');
 $('metro').onclick = () => {
+  if (s.running === 'timing') { pause(); return; }
+  resetClicks();
   s.metro = !s.metro;
   refresh()
 };

@@ -1,4 +1,5 @@
 const paths = {
+  range: 'M7 4H3v5m14-5h4v5M3 15v5h4m14-5v5h-4M7 9h10m-10 6h10',
   songStack: 'm3 8 13-5 5 3-13 5z M3 12l5 3 13-5M3 16l5 3 13-5',
   columns: 'M3 4v16m6-16v16m6-16v16m6-16v16 M2 13h3m3-5h3m3 8h3m3-10h3',
   noteCount: 'M1 7h4v3H1z M7 3h4v3H7z M13 13h4v3h-4z M19 8h4v3h-4z M1 19h4v2H1z M7 19h4v2H7z M13 19h4v2h-4z M19 19h4v2h-4z',

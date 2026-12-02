@@ -19,7 +19,7 @@ function surface(c) {
     g, w, h
   }
 }
-export function waveform(c, peaks, t, duration, points = []) {
+export function waveform(c, peaks, t, duration, points = [], range) {
   const {g, w, h} = surface(c);
   g.clearRect(0, 0, w, h);
   const head = clamp(t / duration, 0, 1) * w, mid = h * .54;
@@ -31,6 +31,10 @@ export function waveform(c, peaks, t, duration, points = []) {
           bar = Math.max(2, Math.pow(p, .78) * (h - 9));
     g.fillStyle = i / count * w <= head ? '#e795b9' : '#756377';
     g.fillRect(i / count * w, mid - bar * .5, Math.max(1, w / count - 1.3), bar)
+  }
+  if (range) {
+    g.fillStyle = '#d38fc24d';
+    g.fillRect(w*range[0]/duration,0,Math.max(2,w*(range[1]-range[0])/duration),h);
   }
   for (const point of points.slice(1)) {
     const x = Math.round(point.t / duration * w) + .5;
@@ -91,6 +95,11 @@ export function renderGrid(c, s, t) {
       g.fillStyle = gr;
       g.fillRect(left + l * col, hit - 110, col, 110)
     }
+  }
+  if (s.mode === 'edit' && s.sectionRange) {
+    const [a,b] = s.sectionRange;
+    g.fillStyle = '#b775ad38';
+    g.fillRect(left, y(b)-3, width, Math.max(6,y(a)-y(b)+6));
   }
   const index = chartIndex(s.p);
   const bottomTime = geo.time(hit + 24), topTime = geo.time(-16);
@@ -162,7 +171,7 @@ export function renderGrid(c, s, t) {
     g.fillRect(x, top, nw, thickness);
     g.fillStyle = '#ffffff63';
     g.fillRect(x + 2, top + 1, nw - 4, 2);
-    if (n.id === s.selected) {
+    if (n.id === s.selected || s.mode === 'edit' && s.sectionIds?.has(n.id)) {
       g.strokeStyle = '#fff';
       g.lineWidth = 1.5;
       g.strokeRect(x - 2, tail - 8, nw + 4, head - tail + 15)

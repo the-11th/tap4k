@@ -137,18 +137,15 @@ export class StudioAudio {
       this.samples.delete(src);
       src.disconnect();
       gain.disconnect()
-    }
+    };
+    return src;
   }
   sound(kit, accent = false, when) {
-    this.sample(this.kitBuffer(kit, accent), 1, when)
+    return this.sample(this.kitBuffer(kit, accent), 1, when)
   }
 }
 export function analyzeBuffer(buffer) {
-  const a = new Float32Array(buffer.length);
-  for (let c = 0; c < buffer.numberOfChannels; c++) {
-    const ch = buffer.getChannelData(c);
-    for (let i = 0; i < a.length; i++) a[i] += ch[i] / buffer.numberOfChannels
-  }
+  const channels = Array.from({length:buffer.numberOfChannels}, (_, i) => buffer.getChannelData(i).slice());
   return new Promise((res, rej) => {
     const worker = new Worker(new URL('./analysis.js', import.meta.url), {type: 'module'});
     worker.onmessage = e => {
@@ -159,6 +156,6 @@ export function analyzeBuffer(buffer) {
       worker.terminate();
       rej(Error(e.message))
     };
-    worker.postMessage({samples: a, rate: buffer.sampleRate}, [a.buffer])
+    worker.postMessage({samples: channels, rate: buffer.sampleRate}, channels.map(ch => ch.buffer))
   })
 }
