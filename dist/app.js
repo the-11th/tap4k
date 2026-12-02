@@ -763,6 +763,10 @@ function setRangeEnd(time) {
   s.sectionRange = [Math.min(time,anchor), Math.max(time,anchor)];
   dirty = true;
 }
+function editorScrollGain(seconds) {
+  // Match the selection drag ramp: reach maximum speed after three seconds.
+  return 1 + Math.min(seconds, 3) * (1.5 / .55);
+}
 function scrollSelectingGrid(frameTime) {
   const gesture = rangeGesture;
   if (gesture?.canvas !== grid || !gesture.moved) return;
@@ -780,7 +784,7 @@ function scrollSelectingGrid(frameTime) {
   }
   if (!direction) return;
   gesture.edgeSeconds += dt;
-  const screensPerSecond = .55 + 1.5 * Math.min(gesture.edgeSeconds, 3);
+  const screensPerSecond = .55 * editorScrollGain(gesture.edgeSeconds);
   const distance = geo.hit * depth * screensPerSecond * dt;
   const next = clamp(geo.time(geo.hit-distance), 0, s.duration);
   if (next === s.pos) return;
@@ -1029,10 +1033,23 @@ grid.onpointercancel = () => {
 grid.onlostpointercapture = e => {
   if (rangeGesture?.canvas === grid && rangeGesture.pointer === e.pointerId) grid.onpointercancel();
 };
+let wheelDirection = 0, wheelStart = 0, lastWheel = -Infinity;
 grid.onwheel = e => {
-  if (s.mode !== 'edit' || s.running || dialog.open) return;
+  const mode = e.deltaMode, delta = e.deltaY;
+  if (s.mode !== 'edit' || s.running || dialog.open || e.ctrlKey || !delta) return;
   e.preventDefault();
-  seek(s.pos - Math.sign(e.deltaY) * section(s.pos, s.p.points).beat * (e.shiftKey ? 4 : .5))
+  const direction = Math.sign(delta), time = e.timeStamp;
+  if (direction !== wheelDirection || time - lastWheel > 220 || time < lastWheel) wheelStart = time;
+  wheelDirection = direction;
+  lastWheel = time;
+  const gain = editorScrollGain((time - wheelStart) / 1000);
+  const beat = section(s.pos, s.p.points).beat;
+  // A typical mouse detent is three lines or 100 pixels. Keep fractional trackpad motion.
+  const unit = mode === WheelEvent.DOM_DELTA_PAGE ?
+      s.pos - geometry(grid,s,s.pos).time(0) :
+      -beat * .5 / (mode === WheelEvent.DOM_DELTA_LINE ? 3 : 100);
+  seek(s.pos + delta * unit * gain * (e.shiftKey ? 8 : 1));
+  if (rangeGesture?.canvas === grid) setRangeEnd(rangeTime(rangeGesture,grid));
 };
 function waveSeek(e) {
   const r = wave.getBoundingClientRect();
@@ -1275,7 +1292,7 @@ $('shortcuts').onclick = () => modal(
     'Controls',
     s.mode === 'practice' ?
         '<ul><li><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Hit notes at the judgement line. Release long notes at the tail.</li><li><kbd>Space</kbd> Skip an available intro, or play / pause.</li><li><kbd>Esc</kbd> Pause.</li><li><kbd>R</kbd> Retry from the start.</li></ul>' :
-        '<ul><li><kbd>Space</kbd> Play or pause from the cursor.</li><li><kbd>R</kbd> Start or stop recording.</li><li><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Press for taps and hold for long notes (LNs).</li><li><kbd>V</kbd> Select. Drag a note to move it or drag its far end to resize a hold. Double-click a note for exact times and hitsounds.</li><li><kbd>B</kbd> Draw. Click the grid for a tap or drag for a hold.</li><li><kbd>E</kbd> Erase. <kbd>Delete</kbd> removes the selection.</li><li>Scroll the playfield or use the arrow keys to move by half a beat. Hold Shift for four beats.</li><li><kbd>⌘/Ctrl Z</kbd> Undo. Add Shift to redo.</li><li>Click or drag the waveform to seek. Shift-drag the waveform or grid to select a section, then move it by one beat or place its first note on a grid line.</li></ul>');
+        '<ul><li><kbd>Space</kbd> Play or pause from the cursor.</li><li><kbd>R</kbd> Start or stop recording.</li><li><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Press for taps and hold for long notes (LNs).</li><li><kbd>V</kbd> Select. Drag a note to move it or drag its far end to resize a hold. Double-click a note for exact times and hitsounds.</li><li><kbd>B</kbd> Draw. Click the grid for a tap or drag for a hold.</li><li><kbd>E</kbd> Erase. <kbd>Delete</kbd> removes the selection.</li><li>Scroll the playfield to scrub. Continuous scrolling accelerates. Use the arrow keys for half-beat steps, or hold Shift for larger jumps.</li><li><kbd>⌘/Ctrl Z</kbd> Undo. Add Shift to redo.</li><li>Click or drag the waveform to seek. Shift-drag the waveform or grid to select a section, then move it by one beat or place its first note on a grid line.</li></ul>');
 grid.ondblclick = e => {
   if (s.running || s.mode !== 'edit' || s.tool !== 'select') return;
   const g = geometry(grid, s, s.pos), pt = localXY(e, grid),
@@ -1887,6 +1904,7 @@ window.addEventListener('keyup', e => {
   if (l >= 0 && s.pressed.has(l)) release(l, e.timeStamp)
 });
 function blur() {
+  wheelDirection = 0;
   if (rangeGesture) { clearSection(); refresh(); }
   keyboardDown.clear();
   stopSongPreview();

@@ -661,6 +661,27 @@ import UniformTypeIdentifiers
             document.querySelector('#clearSection').click();return true;
             """)
         _ = try await evaluate("""
+            const grid=document.querySelector('#grid');
+            document.querySelector('#rewind').click();
+            let stamp=performance.now();
+            function scroll(delta,mode=0,dt=80,shiftKey=false){
+                const before=cursorMs();
+                const event=new WheelEvent('wheel',{bubbles:true,cancelable:true,deltaMode:mode,deltaY:delta,shiftKey});
+                Object.defineProperty(event,'timeStamp',{value:stamp+=dt});
+                grid.dispatchEvent(event);
+                return cursorMs()-before;
+            }
+            // 120 BPM. A single line-mode detent advances half a beat.
+            if(scroll(-3,1)!==250)throw Error('Wheel detent size changed');
+            const increments=Array.from({length:46},()=>scroll(-2));
+            if(increments[22]<=increments[2]*2 || Math.abs(increments[40]-increments[45])>1)
+                throw Error('Sustained trackpad scrolling failed to ramp and cap: '+increments);
+            if(Math.abs(scroll(2)+5)>1 || Math.abs(scroll(2,0,400)+5)>1)
+                throw Error('Fine movement did not reset after reversal or pause');
+            if(Math.abs(scroll(-100,0,400,true)-2000)>1)throw Error('Shift scroll lost its coarse step');
+            document.querySelector('#rewind').click();return true;
+            """)
+        _ = try await evaluate("""
             const wave=document.querySelector('#wave'), rect=wave.getBoundingClientRect();
             // Synthetic pointer events have no live OS pointer to capture.
             wave.setPointerCapture=()=>{};
