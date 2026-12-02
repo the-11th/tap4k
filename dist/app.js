@@ -1,5 +1,5 @@
 import {alignmentSuggestions, alignNotes, quantizeNotes, shiftSection} from './section-edit.js';
-import {clamp, id, section, recordingDivision, snap, collision, recorded, fmt, grade, maniaRank, hitWindows, addPracticeScore, pointsFor, divisors, demoProject, serialize} from './core.js';
+import {clamp, id, partitionPoint, section, recordingDivision, snap, collision, recorded, fmt, grade, maniaRank, hitWindows, addPracticeScore, pointsFor, divisors, demoProject, serialize} from './core.js';
 import {loadMediaAssets, sampleNames, waveFile} from './samples.js';
 import {icons} from './icons.js';
 import {coverTitles, coverPath, coverFilename, readCoverImage, currentCoverSource} from './covers.js';
@@ -33,6 +33,7 @@ let library, previewSource, previewGeneration = 0;
 const defaults = {
   smart: true,
   suggestAlign: false,
+  overwrite: false,
   div: 4,
   speed: 1,
   skin: 'Orchid',
@@ -202,6 +203,8 @@ function refresh() {
   updateSectionControls();
   $('toolset').hidden = practice;
   $('record').hidden = practice;
+  $('overwriteControl').hidden = practice;
+  $('overwrite').checked = prefs.overwrite;
   $('metro').hidden = practice;
   $('modechip').hidden = s.running !== 'record';
   $('modechip').textContent = 'Recording';
@@ -237,10 +240,13 @@ function snapshot() {
     selected: s.selected, sectionIds: new Set(s.sectionIds)
   }
 }
-function commit(before) {
+function remember(before) {
   history.push(before);
   if (history.length > 100) history.shift();
   future = [];
+}
+function commit(before) {
+  remember(before);
   s.p.notes.sort((a, b) => a.t - b.t || a.lane - b.lane);
   syncSectionRange();
   invalidateChart(s.p);
@@ -310,14 +316,16 @@ async function prepareAssets(m, p) {
       (p.demo ? './assets/cover.svg' : './assets/unmapped-cover.svg');
   $('cover').alt = assets.cover ? 'Beatmap artwork' : 'Track artwork';
 }
+const recordingPreviews = new Set();
 function mappedSound(n, when) {
   const {names, volume} = sampleNames(n, s.p);
   names.forEach((name, i) => {
     const custom = assets.samples.get(name.replace(/\\/g, '/').toLowerCase());
-    sound.sample(
+    const voice = sound.sample(
         custom ||
             sound.kitBuffer(i === 0 ? prefs.kit : (name.includes('whistle') ? 'Glass' : 'Rim')),
-        volume * (i === 0 ? 1 : .65), when)
+        volume * (i === 0 ? 1 : .65), when);
+    if (s.running === 'record') recordingPreviews.add(voice);
   })
 }
 function setProject(p, m, b, peaks, pos, mode = 'edit') {
@@ -465,6 +473,62 @@ function playRelease(l, t) {
   finishLane(l, h.n, g, (t - h.n.end) / prefs.rate);
 }
 let suspendedPractice = false, leadStart = null, displayCount = null;
+let overwritePass = null;
+function beginOverwrite(start) {
+  for (const voice of recordingPreviews) {
+    voice.stop();
+    voice.disconnect();
+  }
+  recordingPreviews.clear();
+  const original = [...s.p.notes].sort((a,b) => a.t - b.t);
+  const crossingHolds = original.filter(n => n.t < start && n.end > start);
+  overwritePass = {start, original, crossingHolds, next:partitionPoint(original, n => n.t < start), changed:false};
+}
+function setOverwriteNotes(notes) {
+  if (!overwritePass.changed) {
+    remember(snapshot());
+    overwritePass.changed = true;
+  }
+  s.p.notes = notes;
+  if (s.selected && !notes.some(n => n.id === s.selected)) s.selected = null;
+  syncSectionRange();
+  invalidateChart(s.p);
+  ratedChart = null;
+  stats();
+  schedule();
+  dirty = true;
+}
+function advanceOverwrite(time) {
+  const pass = overwritePass;
+  if (!pass || time <= pass.start) return;
+  const from = pass.next;
+  while (pass.next < pass.original.length && pass.original[pass.next].t <= time) pass.next++;
+  if (from === pass.next) return;
+  const passed = new Set(pass.original.slice(from, pass.next));
+  setOverwriteNotes(s.p.notes.filter(note => !passed.has(note)));
+}
+function captureOverwrite(note, pressedAt, releasedAt) {
+  advanceOverwrite(releasedAt);
+  const pass = overwritePass;
+  // Keep snapping inside the punch-in boundary. A held key may have started before it.
+  if (pressedAt >= pass.start) note.t = Math.max(note.t, Math.ceil(pass.start));
+  let notes = s.p.notes;
+  for (let i = pass.next; i < pass.original.length; i++) {
+    const next = pass.original[i];
+    if (next.t > (note.end ?? note.t)) break;
+    if (next.lane !== note.lane) continue;
+    // A snap can round forward into an untouched note just after punch-out.
+    if (note.t >= next.t) note.t = Math.floor(releasedAt);
+    if (note.end != null) note.end = Math.min(note.end, next.t);
+    break;
+  }
+  if (note.end != null && note.end <= note.t) note.end = null;
+  const crossing = pass.crossingHolds.find(n => n.lane === note.lane && n.t < note.t && n.end > note.t);
+  if (crossing && notes.includes(crossing))
+    notes = notes.map(n => n === crossing ? {...n, end:note.t} : n);
+  if (collision(note, notes)) { msg('This lane already has a note here.'); return; }
+  setOverwriteNotes([...notes, note].sort((a,b) => a.t - b.t || a.lane - b.lane));
+}
 async function start(kind) {
   if (starting || busy || !buffer || library?.visible || pauseScreen.open) return;
   if ((kind === 'practice') !== (s.mode === 'practice')) return;
@@ -507,6 +571,7 @@ async function start(kind) {
     recentAttacks.length = 0;
     lastChord = null;
     s.running = kind;
+    if (kind === 'record' && prefs.overwrite) beginOverwrite(s.pos);
     s.pressed.clear();
     for (const key of pausedHoldKeys) {
       const hold = run?.holds.get(prefs.mirror ? 3-key : key);
@@ -526,14 +591,17 @@ async function start(kind) {
 }
 function pause(save = true) {
   if (!s.running) return;
-  const t = leadStart ? leadStart.pos : now(), was = s.running;
+  const clock = chartClock(), t = leadStart ? leadStart.pos : now(), was = s.running;
+  if (overwritePass) advanceOverwrite(clamp(sound.musicPosition(clock), 0, s.duration));
   leadStart = null;
   if (was === 'practice') {
     pausedHoldKeys = [...s.pressed.keys()].filter(key =>
       keyboardDown.has(key) && run.holds.get(prefs.mirror ? 3-key : key)?.down);
     for (const hold of run.holds.values()) hold.down = false
   } else
-    for (const l of [...s.pressed.keys()]) release(l, chartClock(), true);
+    for (const l of [...s.pressed.keys()]) release(l, clock, true);
+  overwritePass = null;
+  recordingPreviews.clear();
   s.pos = t;
   s.running = '';
   $('skipIntro').hidden = true;
@@ -599,7 +667,8 @@ function release(l, time, absolute = false) {
   syncKeys();
   if (s.running === 'record') {
     const n = recorded(l, a, t, prefs.threshold, s.p.points, gridMode(), s.duration, hint);
-    if (!collision(n, s.p.notes)) {
+    if (overwritePass) captureOverwrite(n, a, t);
+    else if (!collision(n, s.p.notes)) {
       const before = snapshot();
       s.p.notes.push(n);
       commit(before)
@@ -913,7 +982,8 @@ function resetClicks() {
 }
 function scheduleBacking() {
   const current = sound.ctx.currentTime, horizon = current + .09;
-  if (s.running !== 'practice' && s.running !== 'timing' && prefs.autoSound) {
+  for (const voice of recordingPreviews) if (!sound.samples.has(voice)) recordingPreviews.delete(voice);
+  if (!overwritePass && s.running !== 'practice' && s.running !== 'timing' && prefs.autoSound) {
     while (previewIndex < previewNotes.length) {
       const n = previewNotes[previewIndex], when = sound.timeForNote(n.t);
       if (when > horizon) break;
@@ -941,6 +1011,7 @@ function loop(frameTime) {
   const transport = chartClock();
   const chart = s.running === 'record' ? sound.musicPosition(transport) : transport;
   let t = clamp(chart, 0, s.duration);
+  if (overwritePass) advanceOverwrite(t);
   const hideSkip = !canSkipIntro(chart);
   if ($('skipIntro').hidden !== hideSkip) $('skipIntro').hidden = hideSkip;
   if (s.running) scheduleBacking();
@@ -1880,6 +1951,19 @@ $('play').onclick = () => {
   else start(s.mode === 'practice' ? 'practice' : 'play');
 };
 $('record').onclick = () => start('record');
+$('overwrite').onchange = () => {
+  prefs.overwrite = $('overwrite').checked;
+  if (s.running === 'record') {
+    const time = sound.musicPosition(chartClock());
+    if (prefs.overwrite) beginOverwrite(Math.max(sound.offset, time));
+    else {
+      advanceOverwrite(time);
+      overwritePass = null;
+      previewIndex = partitionPoint(previewNotes, note => note.t < sound.offset || note.t <= time);
+    }
+  }
+  pref();
+};
 $('testBpm').onclick = () => start('timing');
 $('metro').onclick = () => {
   if (s.running === 'timing') { pause(); return; }

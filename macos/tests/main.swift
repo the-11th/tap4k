@@ -703,6 +703,71 @@ import UniformTypeIdentifiers
                 """,args:["shift":shift])
         }
         _ = try await evaluate("""
+            const get=id=>document.getElementById(id), {restore}=await import('./storage.js');
+            const original=(await restore()).chart.p.notes;
+            window.beforeOverwrite=JSON.stringify(original);
+            if(get('overwrite').checked)throw Error('Overwrite must default to off');
+            get('rewind').click();get('record').click();return true;
+            """)
+        try await waitFor("document.querySelector('#record').classList.contains('active')")
+        _ = try await evaluate("""
+            const get=id=>document.getElementById(id), {StudioAudio}=await import('./audio.js');
+            const proto=StudioAudio.prototype, saved={now:proto.now,timeForNote:proto.timeForNote,sample:proto.sample};
+            const {restore}=await import('./storage.js');
+            let heard=1950, voices=[], mixer;
+            proto.now=()=>heard;
+            proto.timeForNote=function(t){return this.ctx.currentTime+(t-heard)/1000};
+            proto.sample=function(...args) {
+                mixer=this;
+                const source=saved.sample.apply(this,args), entry={source,stopped:false};
+                const stop=source.stop.bind(source);
+                source.stop=(...args)=>{entry.stopped=true;stop(...args)};
+                voices.push(entry);return source;
+            };
+            const key=(type,code)=>window.dispatchEvent(new KeyboardEvent(type,{code,bubbles:true}));
+            try {
+                window.tap4kDisplayFrame();
+                if(voices.length!==2)throw Error('Overdub did not preview both existing notes');
+                const backing=mixer.source;
+                get('overwrite').click();
+                if(voices.some(v=>!v.stopped) || !backing || mixer.source!==backing)
+                    throw Error('Overwrite did not cancel queued previews while keeping the soundtrack');
+                heard=2000;key('keydown','KeyF');heard=2375;key('keyup','KeyF');
+                if(voices.length!==3 || voices[2].stopped)throw Error('Live recording hitsound was muted');
+                heard=2600;get('overwrite').click();
+                heard=7950;window.tap4kDisplayFrame();
+                if(voices.length!==4 || mixer.source!==backing)throw Error('Switching back did not restore mapped hitsounds');
+                get('record').click();
+            } finally {Object.assign(proto,saved)}
+            await window.phaseformSaveBeforeQuit();
+            const notes=(await restore()).chart.p.notes;
+            if(notes.length!==2 || notes[0].lane!==1 || notes[0].t!==2000 || notes[0].end!==2375 || notes[1].t!==8000)
+                throw Error('Overwrite did not replace exactly the traversed passage');
+            get('undo').click();await window.phaseformSaveBeforeQuit();
+            if(JSON.stringify((await restore()).chart.p.notes)!==window.beforeOverwrite)throw Error('Overwrite undo lost the old take');
+            get('rewind').click();get('overwrite').click();get('record').click();return true;
+            """)
+        try await waitFor("document.querySelector('#record').classList.contains('active')")
+        _ = try await evaluate("""
+            const {StudioAudio}=await import('./audio.js'), proto=StudioAudio.prototype;
+            const saved={now:proto.now,sample:proto.sample,timeForNote:proto.timeForNote};
+            let hits=0, heard=1950;
+            proto.now=()=>heard;
+            proto.timeForNote=function(t){return this.ctx.currentTime+(t-heard)/1000};
+            proto.sample=function(...args){hits++;return saved.sample.apply(this,args)};
+            try {
+                window.tap4kDisplayFrame();heard=2100;document.querySelector('#record').click();
+                if(hits)throw Error('Mapped hitsounds leaked into overwrite recording');
+            } finally {Object.assign(proto,saved)}
+            await window.phaseformSaveBeforeQuit();
+            const {restore}=await import('./storage.js'), remaining=(await restore()).chart.p.notes;
+            if(remaining.length!==1 || remaining[0].t!==8000)throw Error('Recorded rest failed to replace old notes');
+            document.querySelector('#overwrite').click();document.querySelector('#undo').click();
+            await window.phaseformSaveBeforeQuit();
+            if(JSON.stringify((await restore()).chart.p.notes)!==window.beforeOverwrite)throw Error('Rest undo failed');
+            return true;
+            """)
+        _ = try await evaluate("""
             const grid=document.querySelector('#grid');
             const rect=grid.getBoundingClientRect(), x=rect.left+rect.width/2-6;
             const hit=rect.height-65.5;
