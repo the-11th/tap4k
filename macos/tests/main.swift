@@ -898,6 +898,11 @@ import UniformTypeIdentifiers
                 if(!await check(t,t+500))throw Error('Selection missed grid line '+line);
             }
             for(let i=0;i<4;i++)key('z','KeyZ',true);
+            for(const [code,t] of [['Digit5',1000],['Numpad5',1500]]){
+                key('5',code);await window.tap4kSaveBeforeQuit();
+                if(!await check(t,t+500))throw Error('5 did not move the selected chord to the next beat');
+            }
+            key('z','KeyZ',true);key('z','KeyZ',true);
             if (!document.querySelector('#editorControls').contains(align) || align.getBoundingClientRect().left < innerWidth/2)
                 throw Error('Align should be in the right timing panel');
             align.click();key('Escape','Escape');

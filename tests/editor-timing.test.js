@@ -176,7 +176,7 @@ test('beat-line shortcuts anchor the earliest selected start and translate the e
                {id:'first',t:1870,end:2050,lane:2},{id:'chord',t:1870,lane:3}];
   const ids=new Set(['later','first','chord']);
   const timing=[{t:100,beat:500},{t:2000,beat:250}];
-  for (const [line,t] of [[1,1600],[2,1725],[3,1850],[4,1975]]) {
+  for (const [line,t] of [[1,1600],[2,1725],[3,1850],[4,1975],[5,2000]]) {
     const moved=moveToBeatLine(notes,ids,timing,4,line,4000);
     assert.equal(moved.find(n=>n.id==='other'),notes[0]);
     for (const n of notes.slice(1)) {
@@ -201,6 +201,20 @@ test('invalid beat-line moves leave the selection intact', () => {
   assert.throws(()=>moveToBeatLine([n],ids,t,4,3,2000),/section/);
   assert.throws(()=>moveToBeatLine([n],ids,t,4,2,950),/end of the song/);
   assert.throws(()=>moveToBeatLine([n,{id:'b',t:925,lane:0}],ids,t,4,2,2000),/overlap/);
+  assert.throws(()=>moveToBeatLine([n],ids,t,4,5,1000),/end of the song/);
+  assert.throws(()=>moveToBeatLine([n,{id:'b',t:800,lane:0}],ids,t,4,5,2000),/overlap/);
   assert.throws(()=>moveToBeatLine([{...n,t:50}],ids,t,4,1,1000),/section/);
   assert.equal(n.t,625);
+});
+
+test('5 always advances to the next beat start regardless of the snap divisor', () => {
+  const points=[{t:100,beat:500.2},{t:880.25,beat:300.5}];
+  const selected=new Set(['n']);
+  for (const divisor of [1,3,4,8]) {
+    let notes=[{id:'n',lane:0,t:599}];
+    for (const target of [600,880,1181,1481]) {
+      notes=moveToBeatLine(notes,selected,points,divisor,5,2000);
+      assert.equal(notes[0].t,target);
+    }
+  }
 });
