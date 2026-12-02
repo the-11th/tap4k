@@ -16,6 +16,9 @@ export class StudioAudio {
     this.ctx = context;
     this.music = this.ctx.createGain();
     this.hit = this.ctx.createGain();
+    this.testBacking = this.ctx.createGain();
+    this.testBacking.gain.value = .30;
+    this.testBacking.connect(this.music);
     this.music.connect(this.ctx.destination);
     this.hit.connect(this.ctx.destination);
     this.bank = new Map();
@@ -30,13 +33,13 @@ export class StudioAudio {
   async unlock() {
     await this.ctx.resume()
   }
-  start(buffer, ms, rate = 1, delay = 0) {
+  start(buffer, ms, rate = 1, delay = 0, testingBpm = false) {
     this.stop();
     const a = this.ctx.createBufferSource();
     a.buffer = buffer;
     a.playbackRate.value = rate;
     this.rate = rate;
-    a.connect(this.music);
+    a.connect(testingBpm ? this.testBacking : this.music);
     // The chart stays on the transport clock. Shift the actual soundtrack against it.
     // Protect the first sample when a negative offset needs a lead-in from song start.
     const shift = this.universalOffset / 1000, current = this.ctx.currentTime;
@@ -125,12 +128,12 @@ export class StudioAudio {
     }
     return buf
   }
-  sample(buffer, volume = 1, when = this.tapTime()) {
+  sample(buffer, volume = 1, when = this.tapTime(), output = this.hit) {
     const src = this.ctx.createBufferSource(), gain = this.ctx.createGain();
     gain.gain.value = volume;
     src.buffer = buffer;
     src.connect(gain);
-    gain.connect(this.hit);
+    gain.connect(output);
     this.samples.add(src);
     src.start(Math.max(when, this.ctx.currentTime));
     src.onended = () => {
@@ -139,6 +142,9 @@ export class StudioAudio {
       gain.disconnect()
     };
     return src;
+  }
+  testBeat(accent, when) {
+    return this.sample(this.kitBuffer('Glass', accent), accent ? 1.45 : 1.32, when, this.ctx.destination);
   }
   sound(kit, accent = false, when) {
     return this.sample(this.kitBuffer(kit, accent), 1, when)

@@ -196,7 +196,6 @@ function refresh() {
   $('hud').hidden = !practice;
   $('errorMeter').hidden = !practice || !prefs.showErrorMeter;
   document.body.classList.toggle('keep-meter-space', prefs.showErrorMeter);
-  $('editorCover').hidden = !media || practice;
   $('editorTrim').hidden = !media || !!media.archive || !!media.chartPath || bundledSongs.has(s.p.libraryKey);
   updateSectionControls();
   $('toolset').hidden = practice;
@@ -232,7 +231,8 @@ function refresh() {
 }
 function snapshot() {
   return {
-    notes: structuredClone(s.p.notes), points: structuredClone(s.p.points)
+    notes: structuredClone(s.p.notes), points: structuredClone(s.p.points),
+    selected: s.selected, sectionIds: new Set(s.sectionIds)
   }
 }
 function commit(before) {
@@ -249,11 +249,14 @@ function commit(before) {
 function revert(from, to) {
   if (!from.length || s.running) return;
   to.push(snapshot());
-  Object.assign(s.p, from.pop());
+  const {notes, points, selected, sectionIds} = from.pop();
+  Object.assign(s.p, {notes, points});
+  clearSection();
+  s.selected = selected;
+  s.sectionIds = sectionIds;
   syncSectionRange();
   invalidateChart(s.p);
   ratedChart = null;
-  s.selected = null;
   schedule();
   refresh()
 }
@@ -491,7 +494,7 @@ async function start(kind) {
     displayCount = null;
     const delay = lead ? lead.beat * lead.meter / 1000 / rate + Math.max(0, -prefs.universalOffset / 1000) :
                          (freshRun ? 1.1 : 0);
-    sound.start(buffer, s.pos, rate, delay);
+    sound.start(buffer, s.pos, rate, delay, kind === 'timing');
     if (lead) {
       for (let i = lead.meter; i > 0; i--)
         sound.sound('Rim', i === 1, sound.timeForNote(s.pos - i * lead.beat));
@@ -773,9 +776,11 @@ function chooseTool(t) {
   refresh()
 }
 function removeSelected() {
-  if (s.mode !== 'edit' || s.running || !s.selected) return;
+  if (s.mode !== 'edit' || s.running || (!s.selected && !s.sectionIds.size)) return;
   const b = snapshot();
-  s.p.notes = s.p.notes.filter(n => n.id !== s.selected);
+  const ids = s.sectionIds.size ? s.sectionIds : new Set([s.selected]);
+  s.p.notes = s.p.notes.filter(n => !ids.has(n.id));
+  clearSection();
   s.selected = null;
   commit(b)
 }
@@ -819,7 +824,8 @@ function scheduleBacking() {
   if (!nextMetro || nextMetro.time < earliest) nextMetro = metronomeBeat(earliest);
   while (nextMetro.time < s.duration && sound.timeForNote(nextMetro.time) <= horizon) {
     const when = sound.timeForNote(nextMetro.time);
-    const voice = sound.sound(nextMetro.accent ? 'Glass' : 'Rim', nextMetro.accent, when);
+    const voice = s.running === 'timing' ? sound.testBeat(nextMetro.accent, when) :
+        sound.sound(nextMetro.accent ? 'Glass' : 'Rim', nextMetro.accent, when);
     scheduledClicks.set(voice, when);
     nextMetro = metronomeBeat(nextMetro.time + .001);
   }
@@ -1587,7 +1593,7 @@ $('editorTrim').onclick = () => {
     } finally { busy = false; }
   }});
 };
-$('editorCover').onclick = $('trackCoverEdit').onclick = () => chooseSongCover();
+$('trackCoverEdit').onclick = () => chooseSongCover();
 $('editorTitleEdit').onclick = () => editSongTitle(activeDetails());
 $('songTitleEdit').onclick = () => editSelectedSong(editSongTitle);
 $('songCoverEdit').onclick = () => editSelectedSong(chooseSongCover);
@@ -1647,9 +1653,6 @@ $('importBtn').onclick = () => {
     $('fileInput').accept = '.osz,.osu,audio/*';
     $('fileInput').click();
   };
-};
-$('editorImportAudio').onclick = () => {
-  if (!busy && s.mode === 'edit') $('audioInput').click();
 };
 $('audioInput').onchange = event => {
   const files = [...event.target.files];

@@ -101,6 +101,16 @@ import UniformTypeIdentifiers
                    Math.abs(hits[1]-expectedBeat)>1 || Math.abs(hits[0]-expectedTap)>1)
                     throw Error('Rendered audio offset '+shift+' ms: music='+music+', hits='+hits);
             }
+            const ctx=new OfflineAudioContext(1,hz,hz), mixer=new StudioAudio(ctx);
+            mixer.music.gain.value=1;mixer.hit.gain.value=0;
+            const song=ctx.createBuffer(1,hz,hz);song.getChannelData(0).fill(1);
+            mixer.start(song,0,1,0,true);
+            mixer.testBeat(false,.2);mixer.testBeat(true,.5);
+            const data=(await ctx.startRendering()).getChannelData(0);
+            const bed=data[Math.floor(.1*hz)];
+            const clickPeak=at=>data.slice(at*hz,(at+.1)*hz).reduce((p,s)=>Math.max(p,Math.abs(s-bed)),0);
+            if(Math.abs(bed-.30)>.001 || clickPeak(.2)<bed*1.5 || clickPeak(.5)<bed*1.5 || data.some(s=>Math.abs(s)>1))
+                throw Error('BPM test click is masked by the soundtrack or exceeds full scale');
             return true;
             """)
         try await waitFor("document.body.classList.contains('selecting') && document.querySelectorAll('.song-row').length===3")
@@ -246,7 +256,7 @@ import UniformTypeIdentifiers
             document.querySelector('#songEdit').click();return true;
             """)
         try await waitFor("document.body.classList.contains('mapping') && !document.body.classList.contains('selecting')")
-        _ = try await evaluate("document.querySelector('#editorImportAudio').click();return true")
+        _ = try await evaluate("document.querySelector('#dockImport').click();document.querySelector('#pickAudio').click();return true")
         try await waitFor("document.querySelectorAll('dialog[open] .cover-library button').length===50 && document.querySelector('#trackTitle').textContent==='Offline check'")
         _ = try await evaluate("""
             const tiles=[...document.querySelectorAll('.cover-library button')];
@@ -284,7 +294,7 @@ import UniformTypeIdentifiers
             const sample=new Uint8Array(await (await fetch('./assets/covers/02.jpg')).arrayBuffer());
             if(media.artwork.type!=='image/jpeg' || jpg.length!==sample.length || !jpg.every((v,i)=>v===sample[i]))
                 throw Error('JPG import changed the file');
-            document.querySelector('#editorCover').click();return true;
+            document.querySelector('#trackCoverEdit').click();return true;
             """)
         _ = try await evaluate("""
             const input=document.querySelector('#customCover');
@@ -300,7 +310,7 @@ import UniformTypeIdentifiers
         try await waitFor("!document.querySelector('#coverError').hidden && document.querySelector('#cover').alt==='02.jpg'")
         _ = try await evaluate("document.querySelector('.cover-library button').click();return true")
         try await waitFor("!document.querySelector('#dialog').open && document.querySelector('#cover').alt==='Signal Bloom'")
-        _ = try await evaluate("document.querySelector('#editorCover').click();return true")
+        _ = try await evaluate("document.querySelector('#trackCoverEdit').click();return true")
         _ = try await evaluate("document.querySelector('#chooseCoverFile').click();return true")
         try await waitFor("!!document.querySelector('#cropSurface')")
         _ = try await evaluate("""
@@ -508,7 +518,7 @@ import UniformTypeIdentifiers
             const front=new Uint8Array(await (await fetch('./assets/covers/02.jpg')).arrayBuffer());
             const actual=new Uint8Array(await media.artwork.arrayBuffer());
             if(actual.length!==front.length || !front.every((b,i)=>b===actual[i])) throw Error('Front cover was not used by default');
-            document.querySelector('#editorCover').click();document.querySelector('#adjustCover').click();return true;
+            document.querySelector('#trackCoverEdit').click();document.querySelector('#adjustCover').click();return true;
             """)
         try await waitFor("document.querySelector('#cropMode')?.value==='full'")
         _ = try await evaluate("""
@@ -553,13 +563,13 @@ import UniformTypeIdentifiers
         try await waitFor("document.querySelector('#trackTitle').textContent==='Intro check'")
         _ = try await evaluate("""
             const {StudioAudio}=await import('./audio.js');
-            const originalSound=StudioAudio.prototype.sound;
+            const originalSound=StudioAudio.prototype.testBeat;
             window.testClicks=[];
-            StudioAudio.prototype.sound=function(kit, accent, when) {
+            StudioAudio.prototype.testBeat=function(accent, when) {
                 window.testClicks.push({source:this.source,when});
-                return originalSound.call(this,kit,accent,when);
+                return originalSound.call(this,accent,when);
             };
-            window.restoreClickSound=()=>{ StudioAudio.prototype.sound=originalSound };
+            window.restoreClickSound=()=>{ StudioAudio.prototype.testBeat=originalSound };
             document.querySelector('#testBpm').click();return true;
             """)
         try await waitFor("window.testClicks.length>=2")
@@ -636,6 +646,30 @@ import UniformTypeIdentifiers
             return true;
             """)
         try await snapshot("editor-section")
+        _ = try await evaluate("""
+            const key=(key,code,metaKey=false,shiftKey=false)=>document.querySelector('#grid').dispatchEvent(
+                new KeyboardEvent('keydown',{key,code,metaKey,shiftKey,bubbles:true,cancelable:true}));
+            const {restore}=await import('./storage.js');
+            const savedNotes=async()=>{await window.phaseformSaveBeforeQuit();return JSON.stringify((await restore()).chart.p.notes)};
+            const all=await savedNotes();
+            for(const del of ['Backspace','Delete']){
+                key(del,del);
+                const remaining=JSON.parse(await savedNotes());
+                if(remaining.length!==1 || remaining[0].t!==8000)throw Error('Section deletion affected wrong notes');
+                key('z','KeyZ',true);
+                if(await savedNotes()!==all || document.querySelector('#sectionInfo').textContent!=='2 notes selected')
+                    throw Error('Command-Z did not restore the complete selection');
+            }
+            key('Z','KeyZ',true,true);
+            if(JSON.parse(await savedNotes()).length!==1)throw Error('Section redo failed');
+            document.querySelector('#grid').focus();return true;
+            """)
+        // Deliver Command-Z through the window's real WebKit responder.
+        let undoKey = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: player.window.windowNumber,
+            context: nil, characters: "z", charactersIgnoringModifiers: "z", isARepeat: false, keyCode: 6)!
+        if !player.window.performKeyEquivalent(with: undoKey) { player.window.sendEvent(undoKey) }
+        try await waitFor("document.querySelector('#sectionInfo').textContent==='2 notes selected'")
         _ = try await evaluate("""
             document.querySelector('#clearSection').click();
             for(let i=0;i<4;i++)document.querySelector('#undo').click();
