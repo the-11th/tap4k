@@ -108,11 +108,18 @@ dialog:has(.crop-editor) {width:min(860px,calc(100vw - 32px))}
 #sectionMoves,#timingNudges {display:flex;flex-wrap:wrap;gap:4px 10px}
 #sectionMoves button,#timingNudges button {padding:3px 0;font:600 12px var(--ui);color:var(--pink)}
 #sectionEdit[hidden],#sectionMoves[hidden],#timingNudges[hidden] {display:none}
-#sectionMoves button[aria-pressed="true"] {color:var(--text);text-decoration:underline}
+#alignSection[aria-pressed="true"] {color:var(--text);text-decoration:underline}
 #alignGrid {display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;margin-top:4px}
 #alignGrid[hidden],#sectionMoves button[hidden] {display:none}
 #alignDivision {flex:0 1 auto;width:auto;max-width:100%;font:12px var(--ui);padding:4px}
-#applyQuantize {font:600 12px var(--ui);color:var(--pink);padding:3px 0}
+#alignHint {width:100%;color:var(--muted);font:12px/1.5 var(--ui)}
+#alignment {margin-top:8px}
+.suggestion-switch {margin-top:12px}
+#suggestionList {max-height:140px;overflow:auto;margin-top:5px;font:12px var(--ui);color:var(--muted)}
+.suggested-chord {display:flex;align-items:center;justify-content:space-between;gap:6px}
+.suggested-chord button {padding:4px 0;font:inherit;text-align:left}
+.suggested-chord button:last-child {color:var(--pink)}
+#alignSection,#applyQuantize {font:600 12px var(--ui);color:var(--pink);padding:3px 0}
 #testBpm[aria-pressed="true"] {color:#fff}
 #timingNudges {margin-bottom:10px}
 
@@ -131,7 +138,8 @@ dialog:has(.crop-editor) {width:min(860px,calc(100vw - 32px))}
 #songCoverEdit {padding:9px}
 
 .editable-title {width:100%;justify-content:center}
-.editable-title .song-title {min-width:0;max-width:100%;margin-block:0}
+.editable-title .song-heading {min-width:0;max-width:100%;margin-block:0;padding:.1em .08em;white-space:normal;overflow:visible;overflow-wrap:anywhere;text-wrap:balance;line-height:1.12}
+.song-row-copy .title-run {padding-inline:.08em}
 .song-title {overflow:hidden;white-space:nowrap}
 .song-title .title-run {display:block;position:relative;width:max-content}
 .scrolling-title .title-run {animation:title-cycle var(--cycle-time) linear infinite}

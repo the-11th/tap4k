@@ -4,20 +4,28 @@ export function analyze(samples, sr) {
   const hop = Math.max(1, Math.round(sr / 200)), rate = sr / hop;
   const length = channels[0].length, n = Math.ceil(length / hop);
   const env = new Float32Array(n), waveform = new Float32Array(360);
+  const bands = Array.from({length:3}, () => new Float32Array(n));
+  const midAlpha = 1 - Math.exp(-2 * Math.PI * 1900 / sr);
   const peakLevel = new Float32Array(n);
   const alpha = 1 - Math.exp(-2 * Math.PI * 180 / sr);
   for (const channel of channels) {
-    let low = 0, prevLow = 0, prevHigh = 0;
+    let low = 0, mid = 0, prevLow = 0, prevHigh = 0;
     for (let f = 0; f < n; f++) {
-      let bass = 0, high = 0, peak = 0;
+      let bass = 0, high = 0, middle = 0, treble = 0, peak = 0;
       for (let i = f * hop; i < Math.min(length, (f+1)*hop); i++) {
         const sample = channel[i];
         low += alpha * (sample-low);
+        mid += midAlpha * (sample-mid);
+        middle += (mid-low)**2;
+        treble += (sample-mid)**2;
         bass += low*low;
         high += (sample-low)**2;
         peak = Math.max(peak, Math.abs(sample));
       }
       const l = Math.log1p(40*Math.sqrt(bass/hop)), h = Math.log1p(30*Math.sqrt(high/hop));
+      bands[0][f] += bass;
+      bands[1][f] += middle;
+      bands[2][f] += treble;
       env[f] += (Math.max(0,l-prevLow)*1.8 + Math.max(0,h-prevHigh)) / channels.length;
       prevLow = l; prevHigh = h;
       peakLevel[f] = Math.max(peakLevel[f],peak);
@@ -45,6 +53,10 @@ export function analyze(samples, sr) {
     return index;
   });
   const timing = detectTiming(peaks, weights, rate);
+  if (peaks.length >= 5 && timing.length <= 1 && (timing[0]?.confidence ?? 0) < .5) {
+    const steady = steadyPulse(bands, rate, channels.length*hop, timing[0]?.bpm);
+    if (steady) timing[0] = {...steady, t:firstBeat(steady, peaks[0]*1000/rate)};
+  }
   const first = timing[0];
   return {
     waveform,
@@ -53,6 +65,122 @@ export function analyze(samples, sr) {
     offset: first?.t ?? 0,
     confidence: first?.confidence ?? 0
   };
+}
+
+// Measure repetition independently in bass, midrange and treble. An alternating
+// kick and snare can give a strong two-beat cycle while hats still mark every beat.
+function steadyPulse(bands, rate, energyScale, onsetBpm) {
+  const length=bands[0].length, window=Math.round(10*rate);
+  if (length < 3*window) return null;
+  for (const band of bands) {
+    let energy=0, previous=0;
+    for (let i=0;i<length;i++) {
+      energy += .28*(band[i]/energyScale-energy);
+      const level=Math.log1p(80*Math.sqrt(energy));
+      band[i]=Math.max(0,level-previous);
+      previous=level;
+    }
+  }
+  const estimates = [];
+  for (let start = 0; start + window <= length; start += window)
+    estimates.push(windowPulse(bands, start, window, rate));
+  if (length % window >= window / 2)
+    estimates.push(windowPulse(bands, length - window, window, rate));
+
+  const clear = estimates.filter(estimate => estimate.score > .11);
+  if (clear.length < Math.max(3, estimates.length * .6)) return null;
+  const sorted = clear.map(estimate => estimate.bpm).sort((a, b) => a - b);
+  let bpm = sorted[Math.floor(sorted.length / 2)];
+  const supported = (candidate, fraction) =>
+      clear.every(estimate => estimate.support(candidate) >= estimate.score * fraction);
+
+  // Dense subdivisions can put the onset-interval vote at double the beat rate.
+  if (onsetBpm && supported(onsetBpm, .85)) bpm = onsetBpm;
+  else if (onsetBpm >= 110 && supported(onsetBpm / 2, .85)) bpm = onsetBpm / 2;
+  else if (onsetBpm && nearTempo(2 * bpm, onsetBpm)) return null;
+  if (!supported(bpm, .6)) return null;
+  return {...fitPulseGrid(bands, rate, bpm), confidence:clear.length / estimates.length};
+}
+
+function windowPulse(bands, start, length, rate) {
+  const maxLag = Math.ceil(120 * rate / 55) + 1;
+  const correlation = new Float64Array(maxLag + 1);
+  for (const band of bands) {
+    const signal = band.slice(start, start + length);
+    const mean = signal.reduce((sum, value) => sum + value, 0) / length;
+    let energy = 0;
+    for (let i = 0; i < length; i++) {
+      signal[i] -= mean;
+      energy += signal[i] ** 2;
+    }
+    if (energy < 1e-6) continue;
+    for (let lag = Math.floor(60 * rate / 235); lag <= maxLag; lag++) {
+      let cross = 0;
+      for (let i = lag; i < length; i++) cross += signal[i] * signal[i-lag];
+      correlation[lag] += cross / (energy * bands.length);
+    }
+  }
+  const at = lag => {
+    const index = Math.floor(lag);
+    return correlation[index] + (lag-index) * (correlation[index+1] - correlation[index]);
+  };
+  const support = bpm => {
+    if (bpm < 55 || bpm > 235) return 0;
+    const lag = rate * 60 / bpm;
+    return .7 * at(lag) + .3 * at(2 * lag);
+  };
+  let best = {bpm:0, score:0, support};
+  for (let bpm = 55; bpm <= 235; bpm += .25) {
+    const score = support(bpm) * (bpm < 75 || bpm > 175 ? .90 : 1);
+    if (score > best.score) best = {bpm, score, support};
+  }
+  return best;
+}
+
+function fitPulseGrid(bands, rate, bpm) {
+  const envelope = new Float32Array(bands[0].length);
+  for (const band of bands) {
+    const sum = band.reduce((total, value) => total + value, 0);
+    if (sum > 0)
+      for (let i = 0; i < envelope.length; i++) envelope[i] += band[i] / sum;
+  }
+  // For long recordings fit the most active four minutes. Keep absolute frame
+  // times so the resulting phase still refers to the beginning of the audio.
+  const length = Math.min(envelope.length, Math.round(240 * rate));
+  let start = 0, sum = 0, bestSum = 0;
+  for (let i = 0; i < envelope.length; i++) {
+    sum += envelope[i];
+    if (i >= length) sum -= envelope[i-length];
+    if (i >= length-1 && sum > bestSum) { bestSum = sum; start = i-length+1; }
+  }
+  const bins = 64, profile = new Float64Array(bins);
+  let fit;
+  function evaluate(candidate) {
+    profile.fill(0);
+    const step = bins * candidate / (60 * rate);
+    let phase = (start * step) % bins;
+    for (let i = start; i < start + length; i++) {
+      const bin = Math.floor(phase), fraction = phase - bin;
+      profile[bin] += envelope[i] * (1 - fraction);
+      profile[(bin+1) % bins] += envelope[i] * fraction;
+      phase = (phase + step) % bins;
+    }
+    // Concentration across all phases keeps syncopated attacks from cancelling
+    // each other. The strongest cluster supplies the beat offset.
+    let energy = 0, peak = 0, peakBin = 0;
+    for (let i = 0; i < bins; i++) {
+      const value = (profile[(i+bins-1) % bins] + 2*profile[i] + profile[(i+1) % bins]) / 4;
+      energy += value * value;
+      if (value > peak) { peak = value; peakBin = i; }
+    }
+    if (!fit || energy > fit.energy)
+      fit = {energy, bpm:candidate, offset:Math.round(peakBin / bins * 60000 / candidate)};
+  }
+  const coarse = Math.min(.05, 12 * rate / length);
+  for (let candidate = bpm - 1.5; candidate <= bpm + 1.5; candidate += coarse) evaluate(candidate);
+  const center = fit.bpm;
+  for (let i = -8; i <= 8; i++) evaluate(center + i * coarse / 8);
+  return {bpm:Math.round(fit.bpm * 100) / 100, offset:fit.offset};
 }
 
 function estimate(peaks, weights, rate) {

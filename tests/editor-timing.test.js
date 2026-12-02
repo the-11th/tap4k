@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {analyze} from '../dist/analysis.js';
 import {recordingDivision, snap} from '../dist/core.js';
-import {alignNotes, quantizeNotes, shiftSection} from '../dist/section-edit.js';
+import {alignmentSuggestions, alignNotes, quantizeNotes, shiftSection} from '../dist/section-edit.js';
 
 const points = [{t:0,beat:500,meter:4},{t:2000,beat:250,meter:4}];
 test('captured rhythm resolves jitter on repeating subdivisions and allows deliberate faster notes', () => {
@@ -93,4 +93,53 @@ test('tempo and phase survive inverted stereo and a much quieter second tempo se
   assert.ok(Math.abs(result.points[0].t-173.5)<6);
   assert.ok(Math.abs(60000/result.points[1].beat-150)<.4);
   assert.ok(Math.abs(result.points[1].t-switchAt)<42,JSON.stringify(result.points));
+});
+
+
+test('chord suggestions use the local tempo, distinct lanes and a bounded total spread', () => {
+  const note = (t,lane,end=null) => ({t,lane,end,id:t + '-' + lane});
+  const notes = [note(600,0),note(613,1,1100),note(620,2),note(638,3),
+                 note(900,2),note(900,3),note(1300,0),note(1310,0),note(1315,1),
+                 note(1995,1),note(2002,2),note(2500,1),note(2515,2)];
+  const suggested = alignmentSuggestions({notes,points},3500);
+  assert.equal(suggested.length,1);
+  const [{group,target,spread}] = suggested;
+  assert.deepEqual(group.map(n=>n.t),[600,613,620]);
+  assert.equal(target.t,613);
+  assert.equal(spread,20);
+  assert.equal(alignNotes(notes,new Set(group.map(n=>n.id)),target,3500).find(n=>n.lane===1).end,1100);
+});
+
+test('suggestion anchors avoid hold collisions and the end of the song', () => {
+  const notes = [{id:'h',lane:0,t:0,end:1005},{id:'a',lane:0,t:1010,end:1500},{id:'b',lane:1,t:1000,end:1500}];
+  assert.deepEqual(alignmentSuggestions({notes,points},1500),[]);
+  const [suggestion] = alignmentSuggestions({notes,points},1600);
+  assert.equal(suggestion.target.t,1010);
+});
+
+test('multiband pulse detection resolves a 102 BPM drum beat under syncopated triplets', () => {
+  const rate = 8000, samples = new Float32Array(57*rate);
+  let seed = 22;
+  const random = () => ((seed = (1664525*seed + 1013904223) >>> 0) / 2**32);
+  function attack(time,length,level,frequency,noise=false) {
+    const start = Math.round(time*rate);
+    for (let j=0; j<length && start+j<samples.length; j++) {
+      const tone = noise ? 2*random()-1 : Math.sin(j*frequency*2*Math.PI/rate);
+      samples[start+j] += level*Math.exp(-5*j/length)*tone;
+    }
+  }
+  const beat = 60/102, phase = .173;
+  for (let i=0; phase+i*beat<57; i++) {
+    const t = phase+i*beat;
+    attack(t,900,.16,62);
+    attack(t,500,.15,3000,true);
+    attack(t+beat/2,270,.07,3100,true);
+  }
+  for (let i=0; i*beat<57; i++)
+    for (const offset of [1/3,2/3])
+      if (random()<.84) attack(phase+(i+offset)*beat,1300,.6*(.2+.3*random()),350+random()*600);
+  const result=analyze(samples,rate);
+  assert.equal(result.points.length,1);
+  assert.ok(Math.abs(result.bpm-102)<.1);
+  assert.ok(Math.abs(result.offset-173)<10);
 });

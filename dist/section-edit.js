@@ -1,4 +1,36 @@
-import {partitionPoint} from './core.js';
+import {partitionPoint, section} from './core.js';
+import {chartIndex} from './chart-index.js';
+
+export function alignmentSuggestions(project, duration) {
+  const {lanes} = chartIndex(project);
+  const notes = [...project.notes].sort((a,b) => a.t - b.t);
+  const suggestions = [];
+  for (let start = 0; start < notes.length;) {
+    const first = notes[start], timing = section(first.t, project.points);
+    const tolerance = Math.min(25, timing.beat / 24);
+    let end = start + 1;
+    while (end < notes.length && notes[end].t - first.t <= tolerance &&
+           section(notes[end].t, project.points) === timing) end++;
+    const group = notes.slice(start, end);
+    start = end;
+    const spread = group.at(-1).t - first.t;
+    if (!spread || group.length > 4 || new Set(group.map(n => n.lane)).size !== group.length) continue;
+
+    const median = group[Math.floor((group.length-1)/2)].t;
+    const candidates = [...group].sort((a,b) => Math.abs(a.t-median) - Math.abs(b.t-median));
+    const target = candidates.find(anchor => group.every(note => {
+      if (note.t === anchor.t) return true;
+      const lane = lanes[note.lane];
+      const index = partitionPoint(lane, item => item.note.t < note.t);
+      const previous = lane[index-1], next = lane[index+1]?.note;
+      const tail = anchor.t + ((note.end ?? note.t) - note.t);
+      return tail <= duration && !(previous && (previous.latestEnd > anchor.t || previous.note.t === anchor.t)) &&
+             !(next && (next.t < tail || next.t === anchor.t));
+    }));
+    if (target) suggestions.push({group, target, spread});
+  }
+  return suggestions;
+}
 
 function alignHeads(notes, selected, duration, timeFor) {
   const changed = new Set();

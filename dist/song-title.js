@@ -13,6 +13,12 @@ function measure(title) {
 }
 
 export function setSongTitle(title, text) {
+  if (title.tagName === 'H1') {
+    if (title.textContent !== text) title.textContent = text;
+    title.classList.add('song-heading');
+    title.title = text;
+    return;
+  }
   let run = title.firstElementChild;
   if (run && run.textContent === text) return;
   if (!run) {

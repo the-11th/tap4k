@@ -1,4 +1,4 @@
-import {alignNotes, quantizeNotes, shiftSection} from './section-edit.js';
+import {alignmentSuggestions, alignNotes, quantizeNotes, shiftSection} from './section-edit.js';
 import {clamp, id, section, recordingDivision, snap, collision, recorded, fmt, grade, maniaRank, hitWindows, addPracticeScore, pointsFor, divisors, demoProject, serialize} from './core.js';
 import {loadMediaAssets, sampleNames, waveFile} from './samples.js';
 import {icons} from './icons.js';
@@ -8,7 +8,7 @@ import {openAudioTrim, cutAudio, trimProject} from './audio-trim.js';
 import {embeddedMp3Cover} from './mp3-cover.js';
 import {HitErrorMeter} from './meter.js';
 import {FrameClock} from './frame-clock.js';
-import {invalidateChart} from './chart-index.js';
+import {chartIndex, invalidateChart} from './chart-index.js';
 import {geometry, renderGrid, waveform, palettes} from './render.js';
 import {savedOffset, tapMeasurement, offsetEstimate} from './offset.js';
 import {StudioAudio, analyzeBuffer, hitsoundKits} from './audio.js';
@@ -32,6 +32,7 @@ const pauseScreen = createPauseScreen({
 let library, previewSource, previewGeneration = 0;
 const defaults = {
   smart: true,
+  suggestAlign: false,
   div: 4,
   speed: 1,
   skin: 'Orchid',
@@ -692,7 +693,7 @@ function showResults() {
     start('practice')
   };
 }
-let rangeGesture = null, sectionAction = null;
+let rangeGesture = null, sectionAction = null, suggestionIndex = null;
 function clearSection() {
   s.sectionIds.clear();
   s.sectionRange = rangeGesture = null;
@@ -706,19 +707,55 @@ function syncSectionRange() {
   s.sectionRange = heads.length ? [heads[0].t, heads.at(-1).t] : null;
 }
 function updateSectionControls() {
+  updateAlignmentSuggestions();
   const count = s.sectionIds.size;
   const aligning = sectionAction === 'align';
-  $('sectionEdit').hidden = s.mode !== 'edit' || !!s.running || (!s.p.notes.length && s.tool !== 'range');
+  $('sectionEdit').hidden = s.mode !== 'edit' || !!s.running || (!count && s.tool !== 'range');
   for (const id of ['earlierBeat','laterBeat','placeSection','clearSection']) $(id).hidden = !count || aligning;
-  $('alignSection').hidden = !s.p.notes.length;
+  $('alignment').hidden = s.mode !== 'edit' || !!s.running || !s.p.notes.length;
   $('alignSection').setAttribute('aria-pressed', aligning);
   $('alignGrid').hidden = !aligning;
   $('applyQuantize').textContent = count ? 'Snap selection' : 'Snap all notes';
   grid.style.cursor = sectionAction || s.tool !== 'select' ? 'crosshair' : 'default';
-  $('sectionInfo').textContent = aligning ? (count ? 'Click a target note or choose a note value.' : 'Choose a note value for the entire beatmap.') :
-      sectionAction === 'place' ? 'Click a grid line for the first selected note.' :
+  $('alignHint').textContent = count ? 'Click a target note or choose a note value.' : 'Choose a note value for the entire beatmap.';
+  $('sectionInfo').textContent = sectionAction === 'place' ? 'Click a grid line for the first selected note.' :
       s.tool === 'range' ? 'Drag to select. Hold near a grid edge to scroll.' : count ? count + (count === 1 ? ' note selected' : ' notes selected') : '';
 }
+function updateAlignmentSuggestions() {
+  const toggle = $('suggestAlign'), list = $('suggestionList');
+  toggle.setAttribute('aria-checked', prefs.suggestAlign);
+  toggle.classList.toggle('on', prefs.suggestAlign);
+  list.hidden = !prefs.suggestAlign || s.mode !== 'edit' || !!s.running || !!library?.visible;
+  if (list.hidden) return;
+  const index = chartIndex(s.p);
+  if (index === suggestionIndex) return;
+  suggestionIndex = index;
+  const suggestions = alignmentSuggestions(s.p, s.duration);
+  list.replaceChildren(...suggestions.map(({group, target, spread}) => {
+    const row = document.createElement('div'), preview = document.createElement('button');
+    const apply = document.createElement('button');
+    row.className = 'suggested-chord';
+    const time = fmt(target.t, true), lanes = group.map(n => labels[n.lane]).sort().join('');
+    preview.textContent = time + ' · ' + lanes + ' · ' + spread + ' ms';
+    preview.title = 'Highlight this suggested chord';
+    apply.textContent = 'Align';
+    apply.setAttribute('aria-label', 'Align ' + lanes + ' at ' + time);
+    function selectGroup() {
+      clearSection();
+      s.sectionIds = new Set(group.map(n => n.id));
+      // Leave some approach time visible above the judgement line.
+      seek(target.t - Math.min(400, section(target.t, s.p.points).beat / 2));
+      syncSectionRange();
+      chooseTool('select');
+    }
+    preview.onclick = selectGroup;
+    apply.onclick = () => { selectGroup(); moveSection({alignTo:target}); };
+    row.append(preview, apply);
+    return row;
+  }));
+  if (!suggestions.length) list.textContent = 'No nearby note heads.';
+}
+$('suggestAlign').onclick = () => { prefs.suggestAlign = !prefs.suggestAlign; pref(); };
 function moveSection(options) {
   if (s.running || s.mode !== 'edit' || (!options.divisor && !s.sectionIds.size)) return;
   try {
@@ -2066,6 +2103,9 @@ function installDesktopScene() {
 }
 if (desktop) {
   installDesktopScene();
+  new ResizeObserver(([entry]) => {
+    document.body.style.setProperty('--track-height', entry.borderBoxSize[0].blockSize + 'px');
+  }).observe(document.querySelector('.track'));
   library = new SongSelect(openLibrarySong, previewLibrarySong, stopSongPreview, async key => {
     await pendingPlay;
     return playsForSong(key);

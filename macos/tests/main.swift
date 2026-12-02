@@ -221,11 +221,16 @@ import UniformTypeIdentifiers
             const heading=document.querySelector('#selectTitle'), pencil=document.querySelector('#songTitleEdit');
             await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
             if(!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-                for(const el of [heading,document.querySelector('.song-row strong')]){
+                for(const el of [document.querySelector('.song-row strong')]){
                     if(!el.classList.contains('scrolling-title') || !el.firstElementChild.getAnimations().length ||
                        el.firstElementChild.dataset.repeat!==el.textContent) throw Error('Long title did not cycle');
                 }
             }
+            const titleText=document.createRange();titleText.selectNodeContents(heading);
+            const lines=[...titleText.getClientRects()], box=heading.getBoundingClientRect();
+            if(lines.length<2 || heading.getAnimations({subtree:true}).length ||
+                lines.some(r=>r.left<box.left-1 || r.right>box.right+1 || r.bottom>box.bottom+1))
+                throw Error('The full song heading must wrap inside its allotted space');
             const titleRect=heading.getBoundingClientRect(), editRect=pencil.getBoundingClientRect();
             if(titleRect.right>editRect.left || Math.abs((titleRect.top+titleRect.bottom-editRect.top-editRect.bottom)/2)>5)
                 throw Error('Title overlaps or misaligns the edit button');
@@ -783,6 +788,8 @@ import UniformTypeIdentifiers
             if(!await check(500,1000)) throw Error('Placing selection on a chosen beat failed');
             const align=document.querySelector('#alignSection');
             const key=(key,code,metaKey=false)=>grid.dispatchEvent(new KeyboardEvent('keydown',{key,code,metaKey,bubbles:true}));
+            if (!document.querySelector('#editorControls').contains(align) || align.getBoundingClientRect().left < innerWidth/2)
+                throw Error('Align should be in the right timing panel');
             align.click();key('Escape','Escape');
             if(align.getAttribute('aria-pressed')!=='false' || document.querySelector('#sectionInfo').textContent!=='2 notes selected')
                 throw Error('Cancelling alignment lost the selection');
@@ -815,6 +822,24 @@ import UniformTypeIdentifiers
             if(!await check(0,500))throw Error('Whole beatmap alignment failed');
             key('z','KeyZ',true);await window.phaseformSaveBeforeQuit();
             if(!await check(500,1000))throw Error('Whole beatmap alignment undo failed');
+            const toggle=document.querySelector('#suggestAlign'), list=document.querySelector('#suggestionList');
+            if(!list.hidden)throw Error('Alignment suggestions should start off');
+            grid.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,clientX:box.left+g.left+2.5*g.col,clientY:box.top+g.y(500)}));
+            document.querySelector('#noteStart').value='514';document.querySelector('#applyNote').click();
+            toggle.click();
+            const row=list.querySelector('.suggested-chord');
+            if(!row || !row.textContent.includes('14 ms') || list.hidden)throw Error('Missed slightly staggered chord');
+            row.firstElementChild.click();
+            await window.phaseformSaveBeforeQuit();
+            if((await restore()).chart.p.notes.find(n=>n.lane===2).t!==514 || document.querySelector('#sectionInfo').textContent!=='2 notes selected')
+                throw Error('Suggestion preview changed the chart or missed the notes');
+            row.lastElementChild.click();await window.phaseformSaveBeforeQuit();
+            if(!await check(500,1000) || list.children.length)throw Error('Applying suggestion did not resolve the chord');
+            key('z','KeyZ',true);
+            if(!list.querySelector('.suggested-chord'))throw Error('Undo did not restore the suggestion');
+            key('z','KeyZ',true);toggle.click();
+            if(!list.hidden)throw Error('Turning off suggestions did not hide the list');
+            document.querySelector('#rewind').click();
             wave.setPointerCapture=()=>{};
             event('pointerdown',400);event('pointermove',600);event('pointerup',600);delete wave.setPointerCapture;
             return true;

@@ -63,10 +63,7 @@
         <div id="sectionEdit" hidden><span id="sectionInfo" role="status"></span><div id="sectionMoves">
           <button id="earlierBeat" title="Move selection one beat earlier">−1 beat</button>
           <button id="laterBeat" title="Move selection one beat later">+1 beat</button>
-          <button id="placeSection">Place on grid</button><button id="alignSection" aria-pressed="false" title="Align selected note heads to another note">Align</button><button id="clearSection">Clear</button>
-        </div><div id="alignGrid" hidden>
-          <select id="alignDivision" aria-label="Alignment note value"></select>
-          <button id="applyQuantize" type="button">Snap selection</button>
+          <button id="placeSection">Place on grid</button><button id="clearSection">Clear</button>
         </div></div>
       </div>
       <div class="stage"><canvas id="grid" tabindex="0" aria-label="Four-key playfield"></canvas>
@@ -106,6 +103,16 @@
           <div class="fieldHeading">Timing points</div><div id="pointNav" aria-label="Seek to timing point"></div>
           <div class="rulerule"></div><div class="switchrow"><label for="smart">Adaptive beat snap</label><button id="smart" role="switch" aria-checked="true" aria-label="Adaptive beat snap" class="switch on"><b></b></button></div>
           <label class="gridlabel" for="division">Beat snap divisor</label><select id="division"></select>
+          <div id="alignment" hidden>
+            <button id="alignSection" aria-pressed="false" aria-controls="alignGrid">Align</button>
+            <div id="alignGrid" hidden>
+              <span id="alignHint" role="status"></span>
+              <select id="alignDivision" aria-label="Alignment note value"></select>
+              <button id="applyQuantize" type="button">Snap selection</button>
+            </div>
+          </div>
+          <div class="switchrow suggestion-switch"><label id="suggestLabel" for="suggestAlign">Alignment suggestions</label><button id="suggestAlign" role="switch" aria-labelledby="suggestLabel" aria-controls="suggestionList" aria-checked="false" class="switch"><b></b></button></div>
+          <div id="suggestionList" aria-label="Suggested chords" hidden></div>
           <div class="rulerule"></div><div class="switchrow speed"><label for="speed">Scroll speed</label><output id="speedRead">1.0×</output></div>
           <input id="speed" class="range" type="range" min=".5" max="3" step=".1" value="1">
         </div>
