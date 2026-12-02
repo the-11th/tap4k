@@ -139,9 +139,9 @@ function updateDifficulty() {
   graphIndex = index;
   graphDuration = s.duration;
   graphLevels = sectionDifficulty(s.p.notes, s.duration);
-  drawDifficulty(strainGraph, graphLevels);
+  drawDifficulty(strainGraph, graphLevels, graphDuration);
 }
-new ResizeObserver(() => { if (graphLevels) drawDifficulty(strainGraph, graphLevels); }).observe(strainGraph);
+new ResizeObserver(() => { if (graphLevels) drawDifficulty(strainGraph, graphLevels, graphDuration); }).observe(strainGraph);
 function timeUI(t, chart = t) {
   updateDifficulty();
   songSeek.max = s.duration;

@@ -49,10 +49,12 @@ export function maniaStars(notes) {
   return rating * .018;
 }
 
+export const difficultySectionMs = 3000;
+
 // Note actions per second, with a small contribution for sustaining occupied lanes.
 export function sectionDifficulty(notes, duration) {
-  const levels = new Float64Array(Math.max(1, Math.ceil(duration / 3000)));
-  const bucket = t => Math.max(0, Math.min(levels.length-1, Math.floor(t/3000)));
+  const levels = new Float64Array(Math.max(1, Math.ceil(duration / difficultySectionMs)));
+  const bucket = t => Math.max(0, Math.min(levels.length-1, Math.floor(t/difficultySectionMs)));
   for (const note of notes) {
     const first = bucket(note.t);
     levels[first] += 1;
@@ -60,7 +62,7 @@ export function sectionDifficulty(notes, duration) {
     const last = bucket(note.end);
     levels[last] += .5;
     for (let i=first; i<=last; i++)
-      levels[i] += Math.max(0, Math.min(note.end,(i+1)*3000)-Math.max(note.t,i*3000))/3000;
+      levels[i] += Math.max(0, Math.min(note.end,(i+1)*difficultySectionMs)-Math.max(note.t,i*difficultySectionMs))/difficultySectionMs;
   }
   return levels.map(level => level/3);
 }

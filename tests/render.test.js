@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chartIndex, invalidateChart, visitVisibleNotes, sampleControlAt} from '../dist/chart-index.js';
-import {geometry} from '../dist/render.js';
+import {drawDifficulty, geometry} from '../dist/render.js';
+import {sectionDifficulty} from '../dist/difficulty.js';
 
 const map = {
   notes: [{t:0,end:100000,lane:0},{t:50,end:120,lane:0},{t:40000,lane:3},{t:50000,lane:1},
@@ -57,4 +58,27 @@ test('warm dense chart traversal only inspects notes intersecting the current wi
   visitVisibleNotes(index,300000,301350,()=>drawn++);
   assert.equal(drawn,46);
   assert.ok(reads<150, 'unexpected offscreen note scanning: '+reads);
+});
+
+test('the graph draws sparse sections across the scrubber, including a partial final section', t=>{
+  const dpr=Object.getOwnPropertyDescriptor(globalThis,'devicePixelRatio');
+  Object.defineProperty(globalThis,'devicePixelRatio',{configurable:true,value:1});
+  t.after(()=>{
+    if(dpr) Object.defineProperty(globalThis,'devicePixelRatio',dpr);
+    else delete globalThis.devicePixelRatio;
+  });
+  const columns=new Map();
+  const ctx={setTransform(){},clearRect(){columns.clear()},fillRect(x){columns.set(x,(columns.get(x)??0)+1)}};
+  const canvas={clientWidth:400,clientHeight:24,getContext:()=>ctx};
+  const duration=15001;
+  const notes=[{t:100},{t:6200},...Array.from({length:200},()=>({t:9300})),{t:15000}];
+  drawDifficulty(canvas,sectionDifficulty(notes,duration),duration);
+  assert.equal(columns.get(0),1);      // One note in the opening section.
+  assert.equal(columns.has(100),false); // Silent at 3.75 seconds.
+  assert.equal(columns.get(180),1);    // One note near the middle.
+  assert.equal(columns.get(260),6);    // The densest section.
+  assert.equal(columns.has(360),false);
+  assert.equal(columns.get(396),1);    // Only one millisecond in the final section.
+  drawDifficulty(canvas,sectionDifficulty([],duration),duration);
+  assert.equal(columns.size,0);
 });

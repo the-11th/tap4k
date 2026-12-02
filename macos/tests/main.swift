@@ -60,7 +60,8 @@ import UniformTypeIdentifiers
                 near(rect('#songSelect').bottom, rect('#gameDock').top, 'library bottom');
                 near(rect('#gameDock').bottom, innerHeight, 'dock bottom');
             } else {
-                for (const selector of ['main','#grid','.song-progress','.transport']) fullWidth(selector);
+                for (const selector of ['main','#grid','.song-progress','#strainGraph','#songSeek','.transport']) fullWidth(selector);
+                near(rect('#strainGraph').bottom, rect('#songSeek').top, 'difficulty graph above scrubber');
                 near(rect('#grid').top, 0, 'playfield top');
                 near(rect('.transport').bottom, innerHeight, 'transport bottom');
                 const keys = rect('#keyrow'); near(keys.left + keys.width / 2, innerWidth / 2, 'lane center');
@@ -657,6 +658,15 @@ import UniformTypeIdentifiers
             const {StudioAudio}=await import('./audio.js');
             const originalSound=StudioAudio.prototype.testBeat;
             const seek=document.querySelector('#songSeek'), bar=document.querySelector('#rateBar');
+            // The only note occupies the 6–9 second bin of this 11-second song.
+            const graph=document.querySelector('#strainGraph'), ctx=graph.getContext('2d');
+            const ink=ms=>{
+                const x=Math.floor(ms/Number(seek.max)*graph.width);
+                const width=Math.ceil(8*graph.width/graph.clientWidth);
+                return ctx.getImageData(x,0,width,graph.height).data.some((value,i)=>i%4===3 && value>0);
+            };
+            if(ink(5000) || !ink(6200) || !ink(8800) || ink(9300))
+                throw Error('Difficulty blocks do not match their times on the scrubber');
             if([...bar.children].map(b=>b.value).join(',')!=='0.25,0.5,1,1.5,2')throw Error('Playback rates');
             seek.value='3000';seek.dispatchEvent(new Event('input'));seek.dispatchEvent(new Event('change'));
             if(document.querySelector('#preciseTime').textContent!=='00:03.000')throw Error('Scrollbar seek');

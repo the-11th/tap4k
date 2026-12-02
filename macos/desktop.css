@@ -186,7 +186,7 @@ body.mapping:not(.selecting) {--rail-inset:clamp(10px,2vw,28px);--rail-width:min
 .mapping #editorControls .inspectBody {padding:clamp(8px,1.1vw,15px)}
 .mapping .transport {height:35px;padding:0 14px}
 .mapping.keep-meter-space .stage {margin-bottom:28px}
-body.mapping:not(.selecting) #gameDock {position:absolute;bottom:68px;left:var(--rail-inset);width:var(--rail-width);height:auto;min-height:0;flex-wrap:wrap;gap:2px;padding:0;background:transparent}
+body.mapping:not(.selecting) #gameDock {position:absolute;bottom:80px;left:var(--rail-inset);width:var(--rail-width);height:auto;min-height:0;flex-wrap:wrap;gap:2px;padding:0;background:transparent}
 body.mapping:not(.selecting) #gameDock .dock-space {display:none}
 body.mapping:not(.selecting) #gameDock button {padding:0 6px}
 @media(max-height:540px){.mapping .transport{height:30px}}
@@ -197,7 +197,6 @@ body.mapping:not(.selecting) #gameDock button {padding:0 6px}
 #gameDock .dock-modes button[aria-pressed="true"] {background:#503847;color:#ffd8ea}
 #gameDock .dock-modes button {font-size:12px;min-height:24px;height:auto;padding:4px 9px}
 .mapping #editorControls {bottom:99px}
-.mapping:not(.selecting) #gameDock {bottom:76px}
 .practice .track-options {width:100%}
 @media(max-width:780px) {
   #rateBar button {min-width:0;padding-inline:5px}

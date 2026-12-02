@@ -1,3 +1,4 @@
+import {difficultySectionMs} from './difficulty.js';
 import {clamp, partitionPoint} from './core.js';
 import {chartIndex, scrollDistance, timeAtDistance, visitVisibleNotes} from './chart-index.js';
 
@@ -240,19 +241,25 @@ export function renderGrid(c, s, t) {
   return geo;
 }
 
-export function drawDifficulty(canvas, levels) {
+export function drawDifficulty(canvas, levels, duration) {
   const {g, w, h} = surface(canvas);
   g.clearRect(0, 0, w, h);
   const peak = levels.reduce((a,b) => Math.max(a,b), 0);
-  if (!peak || !w || !h) return;
+  if (!peak || !w || !h || !(duration > 0)) return;
   const columns = Math.max(1, Math.floor(w/4));
   const cell = Math.min(5,w/columns), rows = Math.floor(h/cell);
   g.fillStyle = '#c397bd';
   for (let i=0; i<columns; i++) {
-    const start = Math.floor(i*levels.length/columns), end = Math.max(start+1, Math.floor((i+1)*levels.length/columns));
-    let sum = 0;
-    for (let j=start; j<end; j++) sum += levels[j];
-    const blocks = Math.ceil(rows*sum/((end-start)*peak));
+    const start = duration*i/columns, end = duration*(i+1)/columns;
+    const first = Math.floor(start/difficultySectionMs);
+    const stop = Math.min(levels.length, Math.ceil(end/difficultySectionMs));
+    let weighted = 0;
+    for (let j=first; j<stop; j++) {
+      const overlap = Math.min(end,(j+1)*difficultySectionMs)-Math.max(start,j*difficultySectionMs);
+      weighted += levels[j]*overlap;
+    }
+    if (weighted <= 0) continue;
+    const blocks = Math.max(1,Math.min(rows,Math.ceil(rows*weighted/((end-start)*peak))));
     for (let j=1; j<=blocks; j++)
       g.fillRect(Math.floor(i*w/columns),h-j*cell,cell-1,cell-1);
   }
