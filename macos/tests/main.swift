@@ -305,6 +305,40 @@ import WebKit
             document.querySelector('#songScores').click();return true;
             """)
         try await waitFor("document.querySelector('#scoreList')?.textContent.includes('No completed plays')")
+        _ = try await evaluate("""
+            if(document.querySelector('#playCount').textContent!=='No plays yet' ||
+               document.querySelector('#bestScore').textContent!=='—') throw Error('Unplayed beatmap shows a record');
+            document.querySelector('#closeDialog').click();
+            const {savePlay}=await import('./storage.js');
+            const base={songKey:'violet-horizon',difficulty:'4K',rate:1,mirror:false,start:0,counts:{}};
+            for (const [i,score,accuracy,maxCombo] of [[1,900000,95,110],[2,875000,98.25,130],[3,880000,null,167]])
+                await savePlay({...base,id:'test-play-'+i,playedAt:i*1000,score,accuracy,maxCombo});
+            for(const key of ['violet-horizon','afterburn','violet-horizon'])
+                document.querySelector('.song-row[data-key="'+key+'"]').click();
+            return true;
+            """)
+        try await waitFor("document.querySelector('#playCount').textContent==='3 plays'")
+        _ = try await evaluate("""
+            const value=id=>document.getElementById(id).textContent;
+            if(value('bestScore')!==(900000).toLocaleString() || value('bestAccuracy')!=='98.25%' ||
+               value('bestCombo')!=='167×') throw Error('Personal bests do not use each independent maximum');
+            document.querySelector('#songScores').click();return true;
+            """)
+        try await waitFor("document.querySelector('#playPosition')?.textContent==='1 / 3'")
+        _ = try await evaluate("""
+            const click=id=>document.getElementById(id).click();
+            const check=(index,combo)=>{
+                const rows=[...document.querySelectorAll('.local-play')];
+                if(rows.filter(row=>row.open).length!==1 || !rows[index].open || !rows[index].textContent.includes('Max combo '+combo+'×'))
+                    throw Error('Wrong play details');
+            };
+            check(0,167);click('olderPlay');check(1,130);click('olderPlay');check(2,110);
+            if(!document.querySelector('#olderPlay').disabled) throw Error('Oldest boundary missing');
+            click('newerPlay');check(1,130);document.querySelector('.local-play summary').click();check(0,167);
+            if(!document.querySelector('#newerPlay').disabled) throw Error('Newest boundary missing');
+            document.querySelector('#closeDialog').click();return true;
+            """)
+        try await snapshot("song-personal-bests")
         print("Verified song search, bundled charts, library persistence, in-game controls, exclusive Play and Edit modes, pause/resume/retry, bundled demo, MP3 analysis, DFJK tap and hold recording, native file export, autosave, calibration preference and gameplay.")
     }
 }

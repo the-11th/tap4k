@@ -47,6 +47,6 @@ During playback, a macOS display link drives the canvas at the screen's availabl
 
 The universal binary targets macOS 14 or later on Apple silicon and Intel. With Apple's Command Line Tools installed, run `./macos/build.sh` to rebuild or `./macos/test.sh` to run the offline Mac integration check. The local build uses an ad-hoc signature. Public distribution would require Developer ID signing and notarization for the usual Gatekeeper experience.
 
-Completed plays are stored locally per beatmap. Open **Local scores** in the song library to see each play’s date, difficulty, playback rate, mirror setting, score, accuracy, maximum combo and judgement counts.
+Completed plays are stored locally per beatmap. Select a beatmap to see its highest score, highest accuracy and longest combo beneath the artwork. Click **Personal bests** to browse completed plays from newest to oldest and see each play’s date, difficulty, playback rate, mirror setting, score, accuracy, maximum combo and judgement counts.
 
 The **WhiteCat** hitsound uses the original `normal-hitnormal.wav` from cyperdark’s WhiteCat 1.0 CK skin. The sample matches that skin’s soft and drum hitnormal files. [Archived skin and credits](https://github.com/praeludiumOrbis/whitecat-skins/tree/b926fa5c5ac818596dea456abf342b9fc2aa43dc). Imported beatmaps retain their own authored hitsounds.

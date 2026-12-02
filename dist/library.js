@@ -6,8 +6,9 @@ const fallbackArt = './assets/unmapped-cover.svg';
 const starLabel = song => Number.isFinite(song.stars) ? '★ ' + song.stars.toFixed(2) : 'Unrated';
 
 export class SongSelect {
-  constructor(onOpen, onPreview, stopPreview) {
+  constructor(onOpen, onPreview, stopPreview, loadPlays) {
     this.onOpen = onOpen;
+    this.loadPlays = loadPlays;
     this.stopPreview = stopPreview;
     this.entries = [];
     this.rows = new Map();
@@ -93,6 +94,7 @@ export class SongSelect {
     const song = this.filtered.find(entry => entry.key === key);
     $('songHero').hidden = !song;
     if (!song) return;
+    this.showBests(key);
     $('songArt').src = song.artwork;
     $('selectBackdrop').src = song.artwork;
     $('selectTitle').textContent = song.title;
@@ -103,6 +105,29 @@ export class SongSelect {
     $('selectLength').textContent = fmt(song.duration);
     $('selectNotes').textContent = song.notes + ' notes';
     $('songPlay').disabled = song.notes === 0;
+  }
+
+  async showBests(key) {
+    const request = this.loadPlays(key);
+    this.selectedPlays = request;
+    $('bestScore').textContent = $('bestAccuracy').textContent = $('bestCombo').textContent = '—';
+    $('playCount').textContent = 'Loading plays…';
+    try {
+      const plays = await request;
+      if (!this.visible || key !== this.selected || request !== this.selectedPlays) return;
+      $('playCount').textContent = plays.length ? plays.length + (plays.length === 1 ? ' play' : ' plays') : 'No plays yet';
+      let score = null, accuracy = null, combo = null;
+      for (const play of plays) {
+        if (Number.isFinite(play.score)) score = Math.max(score ?? 0, play.score);
+        if (Number.isFinite(play.accuracy)) accuracy = Math.max(accuracy ?? 0, play.accuracy);
+        if (Number.isFinite(play.maxCombo)) combo = Math.max(combo ?? 0, play.maxCombo);
+      }
+      if (score !== null) $('bestScore').textContent = score.toLocaleString();
+      if (accuracy !== null) $('bestAccuracy').textContent = accuracy.toFixed(2) + '%';
+      if (combo !== null) $('bestCombo').textContent = combo + '×';
+    } catch {
+      if (request === this.selectedPlays) $('playCount').textContent = 'Scores unavailable';
+    }
   }
 
   keydown(event) {

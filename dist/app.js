@@ -577,14 +577,16 @@ async function showLocalScores() {
   modal('Local scores', title + '<p id="scoreList">Loading scores…</p>');
   const list = $('scoreList');
   try {
-    await pendingPlay;
-    const plays = await playsForSong(song.key);
+    const plays = await library.selectedPlays;
     if (!list.isConnected || !dialog.open) return;
     if (!plays.length) {
       list.textContent = 'No completed plays for this beatmap yet.';
       return;
     }
-    list.outerHTML = '<div id="scoreList">' + plays.map((play, i) => {
+    const navigation = plays.length > 1 ? '<nav class="play-history-nav" aria-label="Browse previous plays">' +
+        '<button id="newerPlay" type="button">‹ Newer play</button><span id="playPosition" aria-live="polite"></span>' +
+        '<button id="olderPlay" type="button">Older play ›</button></nav>' : '';
+    list.outerHTML = navigation + '<div id="scoreList">' + plays.map((play, i) => {
       const accuracy = play.accuracy == null ? '—' : play.accuracy.toFixed(2) + '%';
       const date = new Date(play.playedAt).toLocaleString(undefined, {dateStyle:'medium', timeStyle:'short'});
       const settings = [play.difficulty, play.rate + '×', play.mirror && 'Mirror',
@@ -594,6 +596,26 @@ async function showLocalScores() {
           '</span></summary><p>' + esc(settings.join(' · ')) + ' · Max combo ' + play.maxCombo +
           '×</p><div class="resultsGrid">' + judgementRows(play.counts) + '</div></details>';
     }).join('') + '</div>';
+    if (plays.length > 1) {
+      const rows = [...$('scoreList').querySelectorAll('details')];
+      let current = 0;
+      function selectPlay(index) {
+        rows[current].open = false;
+        current = index;
+        rows[current].open = true;
+        $('playPosition').textContent = (index + 1) + ' / ' + rows.length;
+        $('newerPlay').disabled = index === 0;
+        $('olderPlay').disabled = index === rows.length - 1;
+        rows[current].scrollIntoView({block:'nearest'});
+      }
+      rows.forEach((row, index) => row.querySelector('summary').onclick = event => {
+        event.preventDefault();
+        selectPlay(index);
+      });
+      $('newerPlay').onclick = () => selectPlay(current - 1);
+      $('olderPlay').onclick = () => selectPlay(current + 1);
+      selectPlay(0);
+    }
   } catch {
     list.textContent = 'Local scores could not be loaded.';
   }
@@ -1581,7 +1603,10 @@ function installDesktopScene() {
 }
 if (desktop) {
   installDesktopScene();
-  library = new SongSelect(openLibrarySong, previewLibrarySong, stopSongPreview);
+  library = new SongSelect(openLibrarySong, previewLibrarySong, stopSongPreview, async key => {
+    await pendingPlay;
+    return playsForSong(key);
+  });
   $('gameDock').hidden=false;
   $('dockSongs').onclick=showSongSelect;
   $('songScores').onclick=showLocalScores;

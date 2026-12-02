@@ -132,7 +132,22 @@ button.btn,button.optionButton {border:0;border-radius:14px 5px 14px 5px}
 button.optionButton {background:linear-gradient(110deg,#39303f,#25212d)}
 button.tool,button.iconBtn {border:0;border-radius:50%}
 
-#songScores {padding:0 6px;color:#f4daea}
+#songScores {display:grid;gap:6px;width:min(100%,340px);padding:0;margin:0 0 17px;text-align:left;justify-content:stretch;color:#f8eff8}
+.best-heading {display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:13px}
+.best-heading>span {color:#f4bad7;font-size:12px}
+#songScores:hover .best-heading>span {text-decoration:underline}
+.best-metrics {display:grid;grid-template-columns:1.25fr 1fr .85fr;gap:8px}
+.best-metrics small,.best-metrics b {display:block}
+.best-metrics small {font-size:11px;font-weight:500;color:#dfcedd}
+.best-metrics b {font:600 clamp(13px,1.5vw,20px)/1.4 var(--mono)}
+.play-history-nav {display:flex;align-items:center;justify-content:space-between;font-size:13px;margin:6px 0}
+.play-history-nav button {padding:6px;color:#f4bad7}
+.play-history-nav button:disabled {opacity:.4}
+@media(max-height:600px) {
+  #songHero {overflow-y:auto;justify-content:safe center}
+  #songHero>* {flex-shrink:0}
+  #songScores {margin-bottom:9px;gap:2px}
+}
 .score-map {font-weight:650}
 .local-play {padding:10px 0;border-top:1px solid var(--line)}
 .local-play summary {cursor:pointer;font:14px var(--mono)}
