@@ -5,6 +5,9 @@ import UniformTypeIdentifiers
 
 // Drive the production WKDownload path, substituting only the user's save-panel choice.
 @MainActor final class TestWindow: PlayerWindow {
+    var finishedEnteringFullScreen = false
+    func windowDidEnterFullScreen(_ notification: Notification) { finishedEnteringFullScreen = true }
+    func windowDidExitFullScreen(_ notification: Notification) { finishedEnteringFullScreen = false }
     let exported = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".osz")
     private var coverChoices: [String?] = ["Studio/assets/covers/02.jpg", nil, "custom-cover.png"]
     override func presentImportPanel(_ panel: NSOpenPanel, completionHandler: @escaping ([URL]?) -> Void) {
@@ -41,7 +44,55 @@ import UniformTypeIdentifiers
         let status = try? await player.web.evaluateJavaScript("JSON.stringify([document.body.className,document.visibilityState,document.querySelector('#trackTitle')?.textContent,document.querySelector('#toast')?.textContent,document.querySelector('#pauseScreen')?.open,document.querySelector('#preciseTime')?.textContent,document.querySelector('#cover')?.alt,document.querySelector('#coverError')?.textContent,document.querySelector('#dialog')?.open])")
         throw NSError(domain: "Tap4K test", code: 1, userInfo: [NSLocalizedDescriptionKey: "Timed out: " + expression + " " + String(describing: status)])
     }
+    func checkSceneBounds() async throws {
+        _ = try await evaluate("""
+            const rect = selector => document.querySelector(selector).getBoundingClientRect();
+            function near(value, expected, label) {
+                if (Math.abs(value - expected) > 1)
+                    throw Error(label + ' at ' + value + ', expected ' + expected + ' in ' + innerWidth + '×' + innerHeight);
+            }
+            function fullWidth(selector) {
+                const r = rect(selector);
+                near(r.left, 0, selector + ' left'); near(r.right, innerWidth, selector + ' right');
+            }
+            if (document.body.classList.contains('selecting')) {
+                fullWidth('#songSelect'); fullWidth('#gameDock');
+                near(rect('#songSelect').bottom, rect('#gameDock').top, 'library bottom');
+                near(rect('#gameDock').bottom, innerHeight, 'dock bottom');
+            } else {
+                for (const selector of ['main','#grid','.song-progress','.transport']) fullWidth(selector);
+                near(rect('#grid').top, 0, 'playfield top');
+                near(rect('.transport').bottom, innerHeight, 'transport bottom');
+                const keys = rect('#keyrow'); near(keys.left + keys.width / 2, innerWidth / 2, 'lane center');
+                if (document.body.classList.contains('mapping')) {
+                    const left = rect('.track').left, right = rect('#editorControls').right;
+                    near(left, innerWidth - right, 'editor side insets');
+                }
+            }
+            const dialog = document.querySelector('dialog[open]');
+            if (dialog) {
+                const r = dialog.getBoundingClientRect();
+                near(r.left + r.width / 2, innerWidth / 2, dialog.id + ' center X');
+                near(r.top + r.height / 2, innerHeight / 2, dialog.id + ' center Y');
+                if (r.width > innerWidth + 1 || r.height > innerHeight + 1) throw Error('Dialog exceeds the viewport');
+                if (dialog.id === 'pauseScreen') {fullWidth('#pauseScreen');near(r.height, innerHeight, 'pause height');}
+            }
+            return true;
+            """)
+    }
+    func toggleFullScreen(entering: Bool) async throws {
+        player.window.toggleFullScreen(nil)
+        for _ in 0..<100 {
+            if player.finishedEnteringFullScreen == entering {
+                try await waitFor("Math.abs(innerWidth - " + String(Double(player.web.bounds.width)) + ") <= 1")
+                return
+            }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        throw NSError(domain: "Tap4K test", code: 2, userInfo: [NSLocalizedDescriptionKey: "Fullscreen transition did not finish"])
+    }
     func snapshot(_ name: String) async throws {
+        try await checkSceneBounds()
         guard ProcessInfo.processInfo.environment["TAP4K_TEST_SCREENSHOT"] == "1" else { return }
         let image = try await player.web.takeSnapshot(configuration: nil)
         if let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
@@ -72,6 +123,11 @@ import UniformTypeIdentifiers
         player.open()
         NSApp.activate(ignoringOtherApps: true)
         try await waitFor("document.querySelector('#saveText')?.textContent === 'Saved locally'")
+        let testFullScreen = ProcessInfo.processInfo.environment["TAP4K_TEST_FULLSCREEN"] == "1"
+        if testFullScreen {
+            try await toggleFullScreen(entering: true)
+            print("Testing native fullscreen at", player.web.bounds.size)
+        }
         // Render actual Web Audio buffers and inspect the soundtrack and hitsound channels separately.
         _ = try await evaluate("""
             const {StudioAudio}=await import('./audio.js');
@@ -116,6 +172,11 @@ import UniformTypeIdentifiers
         try await waitFor("document.body.classList.contains('selecting') && document.querySelectorAll('.song-row').length===3")
         assert(player.window.toolbar == nil)
         try await snapshot("song-select")
+        for selector in ["#dockSettings", "[data-section='gameplay']", "[data-section='audio']", "#calibrate"] {
+            _ = try await evaluate("document.querySelector(selector).click();return true", args: ["selector":selector])
+            try await checkSceneBounds()
+        }
+        _ = try await evaluate("document.querySelector('#closeDialog').click();return true")
         _ = try await evaluate("""
             const list=document.querySelector('#songList'), search=document.querySelector('#songSearch');
             await document.fonts.ready;
@@ -211,6 +272,7 @@ import UniformTypeIdentifiers
             document.querySelector('#songPlay').click();return true;
             """)
         try await waitFor("document.body.classList.contains('playing')")
+        try await checkSceneBounds()
         _ = try await evaluate("""
             const {StudioAudio}=await import('./audio.js');
             const {demoProject}=await import('./core.js');
@@ -446,6 +508,7 @@ import UniformTypeIdentifiers
             return true;
             """)
         try await waitFor("document.querySelector('#resultSongs') && document.querySelector('#dialog').open")
+        try await checkSceneBounds()
         _ = try await evaluate("if(document.querySelector('#finalGrade').textContent!=='D') throw Error('Incorrect final grade');window.expectedScore=document.querySelector('#hudScore').textContent;document.querySelector('#resultSongs').click();return true")
         try await waitFor("document.body.classList.contains('selecting')")
         try await waitFor("!document.querySelector('#songScores').disabled")
@@ -827,6 +890,10 @@ import UniformTypeIdentifiers
                !(await zip.file('Set/Edit.osu').async('string')).includes('Title:Tidal Glass')) throw Error('Metadata export failed');
             return true;
             """)
+        if testFullScreen {
+            try await toggleFullScreen(entering: false)
+            try await checkSceneBounds()
+        }
         print("Verified title and cover editing in song selection and the editor, library persistence and nested package exports.")
         print("Verified calibrated DFJK recording, live tempo and offset adjustments, section placement and undo.")
         print("Verified MP3 trim, preview, copy, export, intro skip and full-grade scoring.")
