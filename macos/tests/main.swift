@@ -252,11 +252,21 @@ import UniformTypeIdentifiers
             """)
         try await waitFor("!document.body.classList.contains('selecting') && document.querySelector('#trackTitle').textContent==='Tidal Glass <Reprise> — Reflections on the Far Side of the Midnight Sea' && !document.body.classList.contains('practice')")
         _ = try await evaluate("""
+            window.checkEditorTitle=()=>{
+                const title=document.querySelector('#trackTitle'), range=document.createRange();
+                range.selectNodeContents(title);
+                const lines=[...range.getClientRects()], left=document.querySelector('#artist').getBoundingClientRect().left;
+                const pencil=document.querySelector('#editorTitleEdit').getBoundingClientRect();
+                if(!lines.length || Math.abs(lines[0].left-left)>2 || lines.some(line=>line.right>pencil.left))
+                    throw Error('Editor title must start at the artist’s left edge and leave room for editing');
+            };
+            window.checkEditorTitle();
             document.querySelector('#editorTitleEdit').click();document.querySelector('#newTitle').value='Tidal Glass';
             document.querySelector('#saveTitle').click();return true;
             """)
         try await waitFor("!document.querySelector('#dialog').open && document.querySelector('#trackTitle').textContent==='Tidal Glass'")
         _ = try await evaluate("""
+            window.checkEditorTitle();
             document.querySelector('#trackCoverEdit').click();document.querySelector('.cover-library button').click();return true;
             """)
         try await waitFor("!document.querySelector('#dialog').open && document.querySelector('#cover').alt==='Signal Bloom'")

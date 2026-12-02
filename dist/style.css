@@ -146,6 +146,8 @@ dialog:has(.crop-editor) {width:min(860px,calc(100vw - 32px))}
 
 .editable-title {width:100%;justify-content:center}
 .editable-title .song-heading {min-width:0;max-width:100%;margin-block:0;padding:.1em .08em;white-space:normal;overflow:visible;overflow-wrap:anywhere;text-wrap:balance;line-height:1.12}
+.mapping .trackinfo .editable-title {justify-content:flex-start;text-align:start}
+.mapping .trackinfo .song-heading {padding-inline-start:0}
 .song-row-copy .title-run {padding-inline:.08em}
 .song-title {overflow:hidden;white-space:nowrap}
 .song-title .title-run {display:block;position:relative;width:max-content}
