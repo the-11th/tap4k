@@ -1,7 +1,7 @@
 import {clamp, id, section, snap, collision, recorded, fmt, grade, maniaRank, hitWindows, addPracticeScore, pointsFor, divisors, demoProject, serialize} from './core.js';
 import {loadMediaAssets, sampleNames, waveFile} from './samples.js';
 import {icons} from './icons.js';
-import {coverTitles, coverPath} from './covers.js';
+import {coverTitles, coverPath, coverFilename, readCoverImage} from './covers.js';
 import {HitErrorMeter} from './meter.js';
 import {FrameClock} from './frame-clock.js';
 import {invalidateChart} from './chart-index.js';
@@ -1267,34 +1267,53 @@ function chooseSongCover() {
   modal('Choose cover art', '<div class="cover-library" aria-label="Song cover library">' +
       coverTitles.map((name, i) => '<button type="button" data-cover="' + i + '"><img loading="lazy" src="' +
           coverPath(i) + '" alt=""><span>' + esc(name) + '</span></button>').join('') +
-      '</div><div class="cover-actions"><button class="btn" id="skipCover">Keep current cover</button></div>');
+      '</div><p id="coverError" role="status" hidden></p><div class="cover-actions">' +
+      '<input id="customCover" type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" hidden>' +
+      '<button class="btn bright" id="chooseCoverFile">Choose image…</button>' +
+      '<button class="btn" id="skipCover">Keep current cover</button></div>');
   $('skipCover').onclick = () => dialog.close();
   const library = dialog.querySelector('.cover-library');
   let selection = 0;
-  library.onclick = async event => {
+  const errorLabel = $('coverError'), input = $('customCover');
+  $('chooseCoverFile').onclick = () => input.click();
+  input.onchange = () => {
+    const file = input.files[0];
+    input.value = '';
+    if (file) applyCover(readCoverImage(file), file.name);
+  };
+  library.onclick = event => {
     const button = event.target.closest('button[data-cover]');
     if (!button) return;
-    const request = ++selection;
-    try {
-      const response = await fetch(coverPath(Number(button.dataset.cover)));
+    const index = Number(button.dataset.cover);
+    applyCover(fetch(coverPath(index)).then(response => {
       if (!response.ok) throw Error('Cover artwork could not be opened.');
-      const blob = await response.blob();
+      return response.blob();
+    }), coverTitles[index]);
+  };
+  async function applyCover(image, title) {
+    const request = ++selection;
+    errorLabel.hidden = true;
+    try {
+      const blob = await image;
       if (!dialog.open || !library.isConnected || request !== selection || media !== target || s.p !== project) return;
       target.artwork = blob;
       project.sections ??= {};
       const events = project.sections.Events || [];
-      project.sections.Events = ['0,0,"tap4k-cover.jpg",0,0', ...events.filter(line =>
+      project.sections.Events = ['0,0,"' + coverFilename(blob) + '",0,0', ...events.filter(line =>
         !/^\s*(?:0|Background)\s*,/i.test(line))];
       if (assets.cover) URL.revokeObjectURL(assets.cover);
       assets.cover = URL.createObjectURL(blob);
       $('cover').src = assets.cover;
-      $('cover').alt = coverTitles[Number(button.dataset.cover)];
+      $('cover').alt = title;
       schedule(true);
       dialog.close();
     } catch (error) {
-      msg(error.message || 'Cover artwork could not be opened.');
+      if (request === selection && library.isConnected && dialog.open) {
+        errorLabel.textContent = error.message || 'Cover artwork could not be opened.';
+        errorLabel.hidden = false;
+      }
     }
-  };
+  }
 }
 $('editorCover').onclick = chooseSongCover;
 async function doImport(files) {

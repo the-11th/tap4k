@@ -1,13 +1,21 @@
 import AppKit
 import Network
 import WebKit
+import UniformTypeIdentifiers
 
 // Drive the production WKDownload path, substituting only the user's save-panel choice.
 @MainActor final class TestWindow: PlayerWindow {
     let exported = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".osz")
-    override func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
-                          initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
-        completionHandler([Bundle.main.resourceURL!.appendingPathComponent("Offline check.mp3")])
+    private var coverChoices: [String?] = ["Studio/assets/covers/02.jpg", nil, "custom-cover.png"]
+    override func presentImportPanel(_ panel: NSOpenPanel, completionHandler: @escaping ([URL]?) -> Void) {
+        let root = Bundle.main.resourceURL!
+        if panel.allowedContentTypes.contains(.jpeg) {
+            assert(Set(panel.allowedContentTypes) == Set([UTType.jpeg, .png]) && !panel.allowsMultipleSelection)
+            completionHandler(coverChoices.removeFirst().map { [root.appendingPathComponent($0)] })
+        } else {
+            assert(panel.allowedContentTypes.contains(.audio))
+            completionHandler([root.appendingPathComponent("Offline check.mp3")])
+        }
     }
     override func chooseExportDestination(filename: String, completion: @escaping (URL?) -> Void) {
         completion(filename.hasSuffix(".osz") ? exported : nil)
@@ -30,7 +38,7 @@ import WebKit
             if (try? await player.web.evaluateJavaScript(expression)) as? Bool == true { return }
             try await Task.sleep(nanoseconds: 150_000_000)
         }
-        let status = try? await player.web.evaluateJavaScript("JSON.stringify([document.body.className,document.visibilityState,document.querySelector('#trackTitle')?.textContent,document.querySelector('#toast')?.textContent,document.querySelector('#pauseScreen')?.open,document.querySelector('#preciseTime')?.textContent])")
+        let status = try? await player.web.evaluateJavaScript("JSON.stringify([document.body.className,document.visibilityState,document.querySelector('#trackTitle')?.textContent,document.querySelector('#toast')?.textContent,document.querySelector('#pauseScreen')?.open,document.querySelector('#preciseTime')?.textContent,document.querySelector('#cover')?.alt,document.querySelector('#coverError')?.textContent,document.querySelector('#dialog')?.open])")
         throw NSError(domain: "Tap4K test", code: 1, userInfo: [NSLocalizedDescriptionKey: "Timed out: " + expression + " " + String(describing: status)])
     }
     func snapshot(_ name: String) async throws {
@@ -221,10 +229,35 @@ import WebKit
             return true;
             """)
         try await snapshot("cover-picker")
+        _ = try await evaluate("document.querySelector('#chooseCoverFile').click();return true")
+        try await waitFor("!document.querySelector('#dialog').open && document.querySelector('#cover').alt==='02.jpg'")
         _ = try await evaluate("""
-            document.querySelector('.cover-library button[data-cover="0"]').click();return true;
+            await window.phaseformSaveBeforeQuit();
+            const {restore}=await import('./storage.js');
+            const {media}=await restore();
+            const jpg=new Uint8Array(await media.artwork.arrayBuffer());
+            const sample=new Uint8Array(await (await fetch('./assets/covers/02.jpg')).arrayBuffer());
+            if(media.artwork.type!=='image/jpeg' || jpg.length!==sample.length || !jpg.every((v,i)=>v===sample[i]))
+                throw Error('JPG import changed the file');
+            document.querySelector('#editorCover').click();return true;
             """)
-        try await waitFor("!document.querySelector('#dialog').open && document.querySelector('#cover').src.startsWith('blob:')")
+        _ = try await evaluate("""
+            const input=document.querySelector('#customCover');
+            window.coverCancel=new Promise(resolve=>input.addEventListener('cancel',resolve,{once:true}));
+            document.querySelector('#chooseCoverFile').click();
+            await window.coverCancel;return true;
+            """)
+        _ = try await evaluate("""
+            const input=document.querySelector('#customCover'), dt=new DataTransfer();
+            dt.items.add(new File([new Uint8Array([137,80,78,71,13,10,26,10])],'broken.png',{type:'image/png'}));
+            input.files=dt.files;input.dispatchEvent(new Event('change'));return true;
+            """)
+        try await waitFor("!document.querySelector('#coverError').hidden && document.querySelector('#cover').alt==='02.jpg'")
+        _ = try await evaluate("document.querySelector('.cover-library button').click();return true")
+        try await waitFor("!document.querySelector('#dialog').open && document.querySelector('#cover').alt==='Signal Bloom'")
+        _ = try await evaluate("document.querySelector('#editorCover').click();return true")
+        _ = try await evaluate("document.querySelector('#chooseCoverFile').click();return true")
+        try await waitFor("!document.querySelector('#dialog').open && document.querySelector('#cover').alt==='custom-cover.png'")
         try await waitFor("document.querySelector('#trackTitle').textContent === 'Offline check'")
         _ = try await evaluate("""
             if (Math.abs(Number(document.querySelector('#bpm').value)-128)>.5) throw Error('Tempo detection failed');
@@ -256,13 +289,16 @@ import WebKit
             try await Task.sleep(nanoseconds: 120_000_000)
         }
         let bytes = try Data(contentsOf: player.exported)
+        let originalCover = try Data(contentsOf: Bundle.main.resourceURL!.appendingPathComponent("custom-cover.png"))
         defer { try? FileManager.default.removeItem(at: player.exported) }
         _ = try await evaluate("""
             const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
             const zip=await JSZip.loadAsync(bytes);
             const osu=await zip.file(Object.keys(zip.files).find(n=>n.endsWith('.osu'))).async('string');
             if (!zip.file('Offline check.mp3') || !osu.includes(',128,') || !osu.includes('[TimingPoints]')) throw Error('Invalid export');
-            if(!zip.file('tap4k-cover.jpg') || !osu.includes('0,0,"tap4k-cover.jpg",0,0')) throw Error('Song cover missing from beatmap export');
+            if(!zip.file('tap4k-cover.png') || zip.file('tap4k-cover.jpg') || !osu.includes('0,0,"tap4k-cover.png",0,0')) throw Error('Song cover missing from beatmap export');
+            if(await zip.file('tap4k-cover.png').async('base64')!==originalCover)
+                throw Error('Export changed the original PNG bytes');
             // A 1.2 library has chart data but no star value in its song summaries.
             const db=await new Promise((resolve,reject)=>{
                 const req=indexedDB.open('phaseform-studio');
@@ -283,7 +319,7 @@ import WebKit
             const migrated=await listSongs();
             if (!migrated.length || migrated.some(song=>!Number.isFinite(song.stars))) throw Error('Legacy star rating migration failed');
             return true;
-            """,args:["encoded":bytes.base64EncodedString()])
+            """,args:["encoded":bytes.base64EncodedString(),"originalCover":originalCover.base64EncodedString()])
         player.web.reload()
         try await waitFor("document.body.classList.contains('selecting')")
         try await waitFor("document.querySelector('#trackTitle')?.textContent === 'Offline check' && document.querySelector('#saveText').textContent === 'Saved locally'")
@@ -293,7 +329,9 @@ import WebKit
             document.querySelector('#closeDialog').click();
             const hero=document.querySelector('#songArt');
             await hero.decode();
-            if(!hero.src.startsWith('blob:') || hero.naturalWidth<400) throw Error('Imported cover did not survive reload');
+            const canvas=document.createElement('canvas');canvas.width=3;canvas.height=2;
+            const ctx=canvas.getContext('2d');ctx.drawImage(hero,0,0);
+            if(!hero.src.startsWith('blob:') || hero.naturalWidth!==3 || ctx.getImageData(1,0,1,1).data[3]!==0) throw Error('Imported cover did not survive reload');
             if(document.querySelectorAll('.song-row').length!==4 || document.querySelector('#selectTitle').textContent!=='Offline check') throw Error('Library did not persist the selected import');
             document.querySelector('#dockPlay').click();
             document.querySelector('#songPlay').click();return true;

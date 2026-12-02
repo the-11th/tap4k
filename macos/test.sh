@@ -6,6 +6,7 @@ trap 'rm -rf "$stage"' EXIT
 qa="$stage/Tap4KCheck.app"
 mkdir -p "$qa/Contents/MacOS" "$qa/Contents/Resources"
 cp -R dist "$qa/Contents/Resources/Studio"
+cp macos/tests/fixtures/custom-cover.png "$qa/Contents/Resources/custom-cover.png"
 cp macos/tests/fixtures/tempo-switch.mp3 "$qa/Contents/Resources/Offline check.mp3"
 cp macos/desktop.css "$qa/Contents/Resources/Studio/desktop.css"
 /usr/bin/sed -i '' 's|</head>|<link rel="stylesheet" href="./desktop.css"></head>|' "$qa/Contents/Resources/Studio/index.html"

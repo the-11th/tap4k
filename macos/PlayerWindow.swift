@@ -103,11 +103,22 @@ class PlayerWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDele
 
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
-        let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
-        panel.canChooseDirectories = false
-        let extensions = parameters.allowsMultipleSelection ? ["osu", "osz", "ogg"] : ["ogg"]
-        panel.allowedContentTypes = [.audio] + extensions.compactMap { UTType(filenameExtension: $0) }
+        // WKOpenPanelParameters omits the HTML input's accepted file types.
+        webView.evaluateJavaScript("!!document.querySelector('dialog[open] #customCover')") { value, _ in
+            let panel = NSOpenPanel()
+            panel.canChooseDirectories = false
+            panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+            if value as? Bool == true {
+                panel.allowedContentTypes = [.jpeg, .png]
+            } else {
+                let extensions = parameters.allowsMultipleSelection ? ["osu", "osz", "ogg"] : ["ogg"]
+                panel.allowedContentTypes = [.audio] + extensions.compactMap { UTType(filenameExtension: $0) }
+            }
+            self.presentImportPanel(panel, completionHandler: completionHandler)
+        }
+    }
+
+    func presentImportPanel(_ panel: NSOpenPanel, completionHandler: @escaping ([URL]?) -> Void) {
         panel.beginSheetModal(for: window) { response in completionHandler(response == .OK ? panel.urls : nil) }
     }
 

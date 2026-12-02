@@ -64,4 +64,4 @@ dialog:has(.cover-library) {width:min(780px,calc(100vw - 32px))}
 .cover-library img {display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:4px;background:#302733}
 .cover-library button:hover img,.cover-library button:focus-visible img {outline:2px solid var(--pink);outline-offset:1px}
 .cover-library span {font-size:12px}
-.cover-actions {display:flex;justify-content:flex-end;margin-top:12px}
+.cover-actions {display:flex;gap:10px;justify-content:space-between;margin-top:12px}
