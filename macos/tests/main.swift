@@ -892,6 +892,12 @@ import UniformTypeIdentifiers
             if(!await check(500,1000)) throw Error('Placing selection on a chosen beat failed');
             const align=document.querySelector('#alignSection');
             const key=(key,code,metaKey=false)=>grid.dispatchEvent(new KeyboardEvent('keydown',{key,code,metaKey,bubbles:true}));
+            for(const line of [2,3,4,1]){
+                key(String(line),'Digit'+line);await window.tap4kSaveBeforeQuit();
+                const t=500+(line-1)*125;
+                if(!await check(t,t+500))throw Error('Selection missed grid line '+line);
+            }
+            for(let i=0;i<4;i++)key('z','KeyZ',true);
             if (!document.querySelector('#editorControls').contains(align) || align.getBoundingClientRect().left < innerWidth/2)
                 throw Error('Align should be in the right timing panel');
             align.click();key('Escape','Escape');
@@ -991,6 +997,13 @@ import UniformTypeIdentifiers
             key('z','KeyZ',true);toggle.click();
             if(!list.hidden)throw Error('Turning off suggestions did not hide the list');
             document.querySelector('#rewind').click();
+            document.querySelector('#clearSection').click();headClick(2,500);
+            key('3','Numpad3');await window.tap4kSaveBeforeQuit();
+            const singles=(await restore()).chart.p.notes;
+            if(singles.find(n=>n.lane===2).t!==750 || singles.find(n=>n.lane===1).t!==500)
+                throw Error('Single selection shortcut moved the wrong notes');
+            key('z','KeyZ',true);await window.tap4kSaveBeforeQuit();
+            if(!await check(500,1000))throw Error('Undo did not restore the single selection');
             wave.setPointerCapture=()=>{};
             event('pointerdown',400);event('pointermove',600);event('pointerup',600);delete wave.setPointerCapture;
             return true;

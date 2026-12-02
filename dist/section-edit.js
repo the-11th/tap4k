@@ -95,6 +95,24 @@ export function alignNotes(notes, selected, target, duration) {
   return alignHeads(notes, selected, duration, () => target.t);
 }
 
+export function moveToBeatLine(notes, selected, points, divisor, line, duration) {
+  if (line > divisor) throw Error('This beat has only '+divisor+' grid '+(divisor===1 ? 'line.' : 'lines.'));
+  let first = Infinity;
+  for (const n of notes) if (selected.has(n.id)) first = Math.min(first,n.t);
+  if (!Number.isFinite(first)) return notes;
+  const next = partitionPoint(points,p=>p.t<=first);
+  const point = points[Math.max(0,next-1)];
+  let beat = Math.floor((first-point.t)/point.beat);
+  // A fractional beat line can round down to the note's integer timestamp.
+  if (Math.round(point.t+(beat+1)*point.beat)<=first) beat++;
+  const target = Math.round(point.t+(beat+(line-1)/divisor)*point.beat);
+  const nextTiming = points[Math.max(1,next)];
+  if (target<0 || (nextTiming && target>=nextTiming.t))
+    throw Error('That grid line is outside this beat’s playable timing section.');
+  const delta = target-first;
+  return alignHeads(notes,selected,duration,n=>n.t+delta);
+}
+
 export function quantizeNotes(notes, selected, points, divisor, duration) {
   return alignHeads(notes, selected, duration, note => {
     const next = partitionPoint(points, point => point.t <= note.t);

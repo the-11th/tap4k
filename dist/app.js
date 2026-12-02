@@ -1,5 +1,5 @@
 import {spacingSuggestions} from './spacing.js';
-import {endpointMove, translateSelection, alignmentSuggestions, alignNotes, quantizeNotes, shiftSection} from './section-edit.js';
+import {endpointMove, translateSelection, alignmentSuggestions, alignNotes, moveToBeatLine, quantizeNotes, shiftSection} from './section-edit.js';
 import {clamp, id, partitionPoint, section, recordingDivision, snap, collision, recorded, fmt, grade, maniaRank, hitWindows, addPracticeScore, pointsFor, divisors, demoProject, serialize} from './core.js';
 import {loadMediaAssets, sampleNames, waveFile} from './samples.js';
 import {icons} from './icons.js';
@@ -1015,6 +1015,8 @@ function moveSection(options, ids = s.sectionIds) {
     let moved;
     if (options.divisor)
       moved = quantizeNotes(s.p.notes, ids.size ? ids : null, s.p.points, options.divisor, s.duration);
+    else if (options.line)
+      moved = moveToBeatLine(s.p.notes, ids, s.p.points, prefs.div, options.line, s.duration);
     else if (options.alignTo)
       moved = alignNotes(s.p.notes, ids, options.alignTo, s.duration);
     else moved = shiftSection(s.p.notes, ids, s.p.points, s.duration, options);
@@ -1701,7 +1703,7 @@ $('shortcuts').onclick = () => modal(
     'Controls',
     s.mode === 'practice' ?
         '<ul><li><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Hit notes at the judgement line. Release held notes at the tail.</li><li><kbd>Space</kbd> Skip an available intro, or play / pause.</li><li><kbd>Esc</kbd> Pause.</li><li><kbd>R</kbd> Retry from the start.</li></ul>' :
-        '<ul><li><kbd>Space</kbd> Play or pause from the cursor.</li><li><kbd>R</kbd> Start or stop recording.</li><li><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Tap for a single note. Hold and release for a held note.</li><li><kbd>V</kbd> Select. Drag a note to move it or drag its far end to resize a hold. Double-click a note for exact times and hitsounds.</li><li><kbd>B</kbd> Draw. Click for a single note or drag for a held note.</li><li><kbd>E</kbd> Erase. <kbd>Delete</kbd> removes the selection.</li><li>Scroll the playfield to scrub. Continuous scrolling accelerates. With suggestions enabled, ← and → jump to the previous and next group. Otherwise the arrows move by half a beat. Hold Shift for larger steps.</li><li><kbd>⌘/Ctrl Z</kbd> Undo. Add Shift to redo.</li><li>Click or drag the waveform to seek. Shift-drag the waveform or grid to select a section, then move it by one beat or place its first note on a grid line.</li><li>⌘/Ctrl-click individual notes to add or remove them from the selection. Press <kbd>A</kbd> or choose Align, then click a target note to match its start time. Or choose a note value and snap the selection. Clear the selection to snap the entire beatmap.</li></ul>');
+        '<ul><li><kbd>Space</kbd> Play or pause from the cursor.</li><li><kbd>R</kbd> Start or stop recording.</li><li><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Tap for a single note. Hold and release for a held note.</li><li><kbd>V</kbd> Select. Drag a note to move it or drag its far end to resize a hold. Double-click a note for exact times and hitsounds.</li><li><kbd>B</kbd> Draw. Click for a single note or drag for a held note.</li><li><kbd>1</kbd>–<kbd>4</kbd> Move the selection together. Count from the numbered beat line as 1, using the displayed beat snap divisor.</li><li><kbd>E</kbd> Erase. <kbd>Delete</kbd> removes the selection.</li><li>Scroll the playfield to scrub. Continuous scrolling accelerates. With suggestions enabled, ← and → jump to the previous and next group. Otherwise the arrows move by half a beat. Hold Shift for larger steps.</li><li><kbd>⌘/Ctrl Z</kbd> Undo. Add Shift to redo.</li><li>Click or drag the waveform to seek. Shift-drag the waveform or grid to select a section, then move it by one beat or place its first note on a grid line.</li><li>⌘/Ctrl-click individual notes to add or remove them from the selection. Press <kbd>A</kbd> or choose Align, then click a target note to match its start time. Or choose a note value and snap the selection. Clear the selection to snap the entire beatmap.</li></ul>');
 grid.ondblclick = e => {
   if (s.running || s.mode !== 'edit' || s.tool !== 'select') return;
   const g = geometry(grid, s, s.pos), pt = localXY(e, grid),
@@ -2299,6 +2301,12 @@ window.addEventListener('keydown', e => {
     return;
   }
   if (e.repeat) return;
+  if (s.mode === 'edit' && !s.running && !drag && !rangeGesture && /^[1-4]$/.test(e.key) &&
+      (s.sectionIds.size || s.selected)) {
+    e.preventDefault();
+    moveSection({line:Number(e.key)},s.sectionIds.size ? s.sectionIds : new Set([s.selected]));
+    return;
+  }
   if (desktop && s.mode === 'practice' && e.code === 'Enter' && !s.running) {
     e.preventDefault(); start('practice'); return;
   }

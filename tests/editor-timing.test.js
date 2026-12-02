@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {analyze} from '../dist/analysis.js';
 import {recordingDivision, snap} from '../dist/core.js';
-import {alignEndpoints, alignmentSuggestions, alignNotes, quantizeNotes, shiftSection} from '../dist/section-edit.js';
+import {alignEndpoints, alignmentSuggestions, alignNotes, moveToBeatLine, quantizeNotes, shiftSection} from '../dist/section-edit.js';
 
 const points = [{t:0,beat:500,meter:4},{t:2000,beat:250,meter:4}];
 test('captured rhythm resolves jitter on repeating subdivisions and allows deliberate faster notes', () => {
@@ -169,4 +169,38 @@ test('multiband pulse detection resolves a 102 BPM drum beat under syncopated tr
   assert.equal(result.points.length,1);
   assert.ok(Math.abs(result.bpm-102)<.1);
   assert.ok(Math.abs(result.offset-173)<10);
+});
+
+test('beat-line shortcuts anchor the earliest selected start and translate the entire group', () => {
+  const notes=[{id:'other',t:50,lane:0},{id:'later',t:2300,end:2430,lane:1},
+               {id:'first',t:1870,end:2050,lane:2},{id:'chord',t:1870,lane:3}];
+  const ids=new Set(['later','first','chord']);
+  const timing=[{t:100,beat:500},{t:2000,beat:250}];
+  for (const [line,t] of [[1,1600],[2,1725],[3,1850],[4,1975]]) {
+    const moved=moveToBeatLine(notes,ids,timing,4,line,4000);
+    assert.equal(moved.find(n=>n.id==='other'),notes[0]);
+    for (const n of notes.slice(1)) {
+      const updated=moved.find(item=>item.id===n.id);
+      assert.deepEqual(updated,n.end==null ? {...n,t:n.t+t-1870} : {...n,t:n.t+t-1870,end:n.end+t-1870});
+    }
+  }
+});
+
+test('beat-line shortcuts follow fractional tempo, triplets and rounded numbered lines', () => {
+  const t=[{t:100,beat:500.2},{t:2102,beat:310}];
+  const ids=new Set(['n']), notes=[{id:'n',t:600,lane:0}];
+  assert.equal(moveToBeatLine(notes,ids,t,3,1,5000),notes);
+  assert.equal(moveToBeatLine(notes,ids,t,3,3,5000)[0].t,934);
+  assert.throws(()=>moveToBeatLine(notes,ids,t,3,4,5000),/3 grid lines/);
+  assert.equal(moveToBeatLine([{...notes[0],t:2210}],ids,t,8,2,5000)[0].t,2141);
+});
+
+test('invalid beat-line moves leave the selection intact', () => {
+  const t=[{t:100,beat:500},{t:800,beat:250}];
+  const n={id:'a',t:625,end:900,lane:0}, ids=new Set(['a']);
+  assert.throws(()=>moveToBeatLine([n],ids,t,4,3,2000),/section/);
+  assert.throws(()=>moveToBeatLine([n],ids,t,4,2,950),/end of the song/);
+  assert.throws(()=>moveToBeatLine([n,{id:'b',t:925,lane:0}],ids,t,4,2,2000),/overlap/);
+  assert.throws(()=>moveToBeatLine([{...n,t:50}],ids,t,4,1,1000),/section/);
+  assert.equal(n.t,625);
 });
