@@ -1,7 +1,7 @@
 import {partitionPoint, section} from './core.js';
 import {chartIndex} from './chart-index.js';
 
-function endpointMove(edge, time) {
+export function endpointMove(edge, time) {
   const n = edge.note;
   if (edge.tail) return {...n, end:time};
   return n.end == null ? {...n, t:time} : {...n, t:time, end:time + n.end - n.t};

@@ -1,4 +1,5 @@
-import {alignEndpoints, translateSelection, alignmentSuggestions, alignNotes, quantizeNotes, shiftSection} from './section-edit.js';
+import {spacingSuggestions} from './spacing.js';
+import {endpointMove, translateSelection, alignmentSuggestions, alignNotes, quantizeNotes, shiftSection} from './section-edit.js';
 import {clamp, id, partitionPoint, section, recordingDivision, snap, collision, recorded, fmt, grade, maniaRank, hitWindows, addPracticeScore, pointsFor, divisors, demoProject, serialize} from './core.js';
 import {loadMediaAssets, sampleNames, waveFile} from './samples.js';
 import {icons} from './icons.js';
@@ -33,6 +34,7 @@ let library, previewSource, previewGeneration = 0;
 const defaults = {
   smart: true,
   suggestAlign: false,
+  suggestSpacing: false,
   alignmentTolerance: 20,
   overwrite: false,
   div: 4,
@@ -645,6 +647,7 @@ function openPauseMenu() {
                    clamp(s.pos / s.duration, 0, 1));
 }
 function seek(t) {
+  clearProposal();
   pause(false);
   s.pos = clamp(t, 0, s.duration);
   suspendedPractice = false;
@@ -834,7 +837,54 @@ function showResults() {
   };
 }
 let rangeGesture = null, sectionAction = null, suggestionIndex = null;
-const suggestedGroups = new Map();
+const suggestedGroups = new Map(), spacedGroups = new Map();
+function clearProposal() {
+  if (!s.proposal) return;
+  s.proposal = null;
+  dirty = true;
+}
+function previewProposal(plan, fromList = false) {
+  if (!plan) { clearProposal(); return; }
+  if (s.proposal?.plan === plan && s.proposal.fromList === fromList) return;
+  let position;
+  if (fromList) {
+    const g = geometry(grid,s,s.pos), y = g.y(plan.time);
+    if (y < 15 || y > g.hit-15) position = Math.max(0,plan.time-section(plan.time,s.p.points).beat/2);
+  }
+  s.proposal = {plan, fromList, position};
+  dirty = true;
+}
+function applyProposal(plan) {
+  if (s.running || s.mode !== 'edit') return;
+  const moves = new Map(plan.moves.map(n => [n.id,n]));
+  const before = snapshot();
+  clearProposal();
+  s.p.notes = s.p.notes.map(n => moves.get(n.id) ?? n);
+  commit(before);
+}
+function suggestionRow(plan, label, action) {
+  const row = document.createElement('div'), preview = document.createElement('button');
+  const apply = document.createElement('button');
+  row.className = plan.spacing ? 'suggested-run' : 'suggested-chord';
+  preview.textContent = label;
+  preview.title = 'Show notes on the chart';
+  apply.textContent = action;
+  apply.setAttribute('aria-label', action + ' · ' + label);
+  function selectGroup() {
+    clearSection();
+    s.sectionIds = new Set(plan.moves.map(n => n.id));
+    seek(plan.time-Math.min(400,section(plan.time,s.p.points).beat/2));
+    syncSectionRange();
+    chooseTool('select');
+  }
+  preview.onclick = () => { selectGroup(); previewProposal(plan,true); };
+  apply.onclick = () => { selectGroup(); applyProposal(plan); };
+  row.onpointerenter = row.onfocusin = () => previewProposal(plan,true);
+  row.onpointerleave = clearProposal;
+  row.onfocusout = e => { if (!row.contains(e.relatedTarget)) clearProposal(); };
+  row.append(preview,apply);
+  return row;
+}
 function clearSection() {
   s.sectionIds.clear();
   s.sectionRange = rangeGesture = null;
@@ -863,45 +913,47 @@ function updateSectionControls() {
       s.tool === 'range' ? 'Drag to select. Hold near a grid edge to scroll.' : count ? count + (count === 1 ? ' note selected' : ' notes selected') : '';
 }
 function updateAlignmentSuggestions() {
-  const toggle = $('suggestAlign'), list = $('suggestionList');
-  toggle.setAttribute('aria-checked', prefs.suggestAlign);
-  toggle.classList.toggle('on', prefs.suggestAlign);
-  list.hidden = !prefs.suggestAlign || s.mode !== 'edit' || !!s.running || !!library?.visible;
-  s.suggestedAnchors = !list.hidden && s.tool === 'select' && !sectionAction ? suggestedGroups : null;
-
-  $('toleranceControl').hidden = list.hidden;
+  const available = s.mode === 'edit' && !s.running && !library?.visible;
+  const direct = available && s.tool === 'select' && !sectionAction;
+  const chords = $('suggestionList'), runs = $('spacingList');
+  for (const [key,list] of [['suggestAlign',chords],['suggestSpacing',runs]]) {
+    $(key).setAttribute('aria-checked',prefs[key]);
+    $(key).classList.toggle('on',prefs[key]);
+    list.hidden = !available || !prefs[key];
+  }
+  s.suggestedAnchors = direct && prefs.suggestAlign ? suggestedGroups : null;
+  s.spacingAnchors = direct && prefs.suggestSpacing ? spacedGroups : null;
+  clearProposal();
+  $('toleranceControl').hidden = chords.hidden && runs.hidden;
   if (document.activeElement !== $('tolerance')) $('tolerance').value = prefs.alignmentTolerance;
-  if (list.hidden) return;
+  if (chords.hidden && runs.hidden) return;
   const index = chartIndex(s.p);
   if (index === suggestionIndex) return;
   suggestionIndex = index;
-  const suggestions = alignmentSuggestions(s.p, s.duration, prefs.alignmentTolerance);
   suggestedGroups.clear();
-  list.replaceChildren(...suggestions.map(({group, anchors, target, spread}) => {
-    for (const anchor of anchors) suggestedGroups.set(anchor.id + (anchor.tail ? ':end' : ':start'), {group, anchor});
-    const row = document.createElement('div'), preview = document.createElement('button');
-    const apply = document.createElement('button');
-    row.className = 'suggested-chord';
-    const time = fmt(target.t, true), lanes = group.map(n => labels[n.lane]).sort().join('');
-    preview.textContent = time + ' · ' + lanes + ' · ' + spread + ' ms';
-    preview.title = 'Highlight this suggested chord';
-    apply.textContent = 'Align';
-    apply.setAttribute('aria-label', 'Align ' + lanes + ' at ' + time);
-    function selectGroup() {
-      clearSection();
-      s.sectionIds = new Set(group.map(n => n.id));
-      // Leave some approach time visible above the judgement line.
-      seek(target.t - Math.min(400, section(target.t, s.p.points).beat / 2));
-      syncSectionRange();
-      chooseTool('select');
-    }
-    preview.onclick = selectGroup;
-    apply.onclick = () => { selectGroup(); moveSection({edges:group, alignTo:target}); };
-    row.append(preview, apply);
-    return row;
-  }));
-
-  if (!suggestions.length) list.textContent = 'No nearby notes.';
+  spacedGroups.clear();
+  if (!chords.hidden) {
+    const rows = alignmentSuggestions(s.p,s.duration,prefs.alignmentTolerance).map(({group,anchors,target,spread}) => {
+      for (const anchor of anchors) {
+        const plan = {time:anchor.t,moves:group.map(edge => endpointMove(edge,anchor.t))};
+        suggestedGroups.set(anchor.id+(anchor.tail ? ':end' : ':start'),plan);
+      }
+      const plan = suggestedGroups.get(target.id+(target.tail ? ':end' : ':start'));
+      const lanes = group.map(n=>labels[n.lane]).sort().join('');
+      return suggestionRow(plan,fmt(target.t,true)+' · '+lanes+' · '+spread+' ms','Align');
+    });
+    chords.replaceChildren(...rows);
+    if (!rows.length) chords.textContent = 'No nearby notes.';
+  }
+  if (!runs.hidden) {
+    const rows = spacingSuggestions(s.p,s.duration,prefs.alignmentTolerance).map(run => {
+      run.spacing = true;
+      for (const note of run.moves) spacedGroups.set(note.id,run);
+      return suggestionRow(run,fmt(run.time,true)+' · '+run.label+' · '+run.moves.length+' notes','Space evenly');
+    });
+    runs.replaceChildren(...rows);
+    if (!rows.length) runs.textContent = 'No uneven runs.';
+  }
 }
 $('tolerance').oninput = e => {
   const input = e.currentTarget;
@@ -911,9 +963,10 @@ $('tolerance').oninput = e => {
   pref();
 };
 $('tolerance').onblur = () => { $('tolerance').value = prefs.alignmentTolerance; };
-$('suggestAlign').onclick = () => {
-  prefs.suggestAlign = !prefs.suggestAlign;
-  if (prefs.suggestAlign) chooseTool('select');
+for (const key of ['suggestAlign','suggestSpacing']) $(key).onclick = () => {
+  prefs[key] = !prefs[key];
+  suggestionIndex = null;
+  if (prefs[key]) chooseTool('select');
   pref();
 };
 function moveSection(options, ids = s.sectionIds) {
@@ -922,8 +975,6 @@ function moveSection(options, ids = s.sectionIds) {
     let moved;
     if (options.divisor)
       moved = quantizeNotes(s.p.notes, ids.size ? ids : null, s.p.points, options.divisor, s.duration);
-    else if (options.edges)
-      moved = alignEndpoints(s.p.notes, options.edges, options.alignTo.t);
     else if (options.alignTo)
       moved = alignNotes(s.p.notes, ids, options.alignTo, s.duration);
     else moved = shiftSection(s.p.notes, ids, s.p.points, s.duration, options);
@@ -949,6 +1000,18 @@ function toggleSectionAction(action) {
 $('placeSection').onclick = () => toggleSectionAction('place');
 $('alignSection').onclick = () => toggleSectionAction('align');
 $('applyQuantize').onclick = () => moveSection({divisor:Number($('alignDivision').value)});
+function previewQuantize() {
+  if (sectionAction!=='align') return;
+  try {
+    const notes = quantizeNotes(s.p.notes,s.sectionIds.size ? s.sectionIds : null,
+        s.p.points,Number($('alignDivision').value),s.duration);
+    const originals = new Set(s.p.notes);
+    previewProposal({moves:notes.filter(n=>!originals.has(n))});
+  } catch { clearProposal(); }
+}
+$('applyQuantize').onpointerenter = $('applyQuantize').onfocus = previewQuantize;
+$('applyQuantize').onpointerleave = $('applyQuantize').onblur = clearProposal;
+$('alignDivision').onchange = previewQuantize;
 $('clearSection').onclick = () => { clearSection(); refresh(); };
 function rangeTime(event, canvas) {
   const pt = localXY(event, canvas);
@@ -1131,7 +1194,7 @@ function loop(frameTime) {
       if (s.mode === 'edit') waveform(wave, s.peaks, t, s.duration, s.p.points, s.sectionRange);
       lastTransportUpdate = frameTime;
     }
-    renderGrid(grid, s, chart);
+    renderGrid(grid, s, s.proposal?.position ?? chart);
     dirty = false
   }
 }
@@ -1142,9 +1205,12 @@ function localXY(e, c) {
   }
 }
 function hitAt(l, yy, geo) {
+  if (l<0 || l>=4) return null;
   let hit, bestDistance = Infinity;
-  for (const n of s.p.notes) {
-    if (n.lane !== l) continue;
+  const lane = chartIndex(s.p).lanes[l], upper = geo.time(yy-8);
+  const first = partitionPoint(lane, item => item.latestEnd < geo.time(yy+8));
+  for (let i=first; i<lane.length && lane[i].note.t<=upper; i++) {
+    const n = lane[i].note;
     const y = geo.y(n.t), end = n.end == null ? y : geo.y(n.end);
     if (yy < end - 8 || yy > y + 8) continue;
     const releaseDistance = n.end == null ? Infinity : Math.abs(yy-end);
@@ -1157,7 +1223,15 @@ function hitAt(l, yy, geo) {
   }
   return hit;
 }
+function directProposal(at, y, geo) {
+  if (!at) return null;
+  const gold = (at.tail || Math.abs(y-geo.y(at.n.t))<=9) &&
+      s.suggestedAnchors?.get(at.n.id+(at.tail ? ':end' : ':start'));
+  return gold || s.spacingAnchors?.get(at.n.id);
+}
+grid.onpointerleave = clearProposal;
 grid.onpointerdown = e => {
+  clearProposal();
   if (e.button !== 0 || s.running || s.mode !== 'edit' || busy) return;
   grid.focus();
 
@@ -1211,8 +1285,7 @@ grid.onpointerdown = e => {
       {id: id(), lane: l, t: snap(raw, s.p.points, gridMode(), s.duration), end: null};
   drag = {
     note,
-    suggestedGroup: at && (at.tail || Math.abs(pt.y-g.y(note.t)) <= 9) &&
-        s.suggestedAnchors?.get(note.id + (at.tail ? ':end' : ':start')),
+    suggestedGroup: directProposal(at,pt.y,g),
     members: movingSelection ? s.p.notes.filter(n => s.sectionIds.has(n.id)) : null,
     before: snapshot(),
     start: pt,
@@ -1226,7 +1299,22 @@ grid.onpointerdown = e => {
 };
 grid.onpointermove = e => {
   if (extendRange(e,grid)) return;
-  if (!drag || drag.pointer !== e.pointerId) return;
+  if (!drag) {
+    if (s.running || !(s.suggestedAnchors || s.spacingAnchors || sectionAction==='align')) return;
+    const g = geometry(grid,s,s.pos), pt = localXY(e,grid);
+    const lane = Math.floor((pt.x-g.left)/g.col);
+    const at = lane>=0 && lane<4 && pt.y<=g.hit+10 && hitAt(lane,pt.y,g);
+    if (at && sectionAction==='align' && s.sectionIds.size) {
+      const time = at.tail ? at.n.end : at.n.t;
+      if (s.proposal?.plan.manualTime === time) return;
+      try {
+        const moved = alignNotes(s.p.notes,s.sectionIds,{t:time},s.duration);
+        previewProposal({manualTime:time,time,moves:moved.filter(n=>s.sectionIds.has(n.id))});
+      } catch { clearProposal(); }
+    } else previewProposal(directProposal(at,pt.y,g));
+    return;
+  }
+  if (drag.pointer !== e.pointerId) return;
   const g = geometry(grid, s, s.pos), pt = localXY(e, grid),
         l = clamp(Math.floor((pt.x - g.left) / g.col), 0, 3),
         raw = clamp(g.time(pt.y), 0, s.duration),
@@ -1274,7 +1362,7 @@ grid.onpointerup = e => {
   drag = null;
   s.ghost = null;
   if (tapped) {
-    moveSection({edges:group.group, alignTo:group.anchor}, new Set(group.group.map(n => n.id)));
+    applyProposal(group);
     return;
   }
   if (kind === 'group') {
@@ -2223,6 +2311,7 @@ function blur() {
   if (s.running === 'practice') openPauseMenu();
   else pause();
   s.pressed.clear();
+  clearProposal();
   s.ghost = s.groupPreview = null;
   drag = null;
   syncKeys();

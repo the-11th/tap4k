@@ -933,16 +933,21 @@ import UniformTypeIdentifiers
                 for(const type of ['pointerdown','pointerup'])grid.dispatchEvent(new PointerEvent(type,options));
                 delete grid.setPointerCapture;
             };
-            const gold = async(lane,time)=>{
+            const gold = async(lane,time,offset=-12)=>{
                 await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
                 window.tap4kDisplayFrame();
                 const x=Math.round((g.left+(lane+.5)*g.col)*grid.width/grid.clientWidth);
-                const y=Math.round((g.y(time)-12)*grid.height/grid.clientHeight);
+                const y=Math.round((g.y(time)+offset)*grid.height/grid.clientHeight);
                 const pixels=grid.getContext('2d').getImageData(x,y-2,1,5).data;
                 for(let i=0;i<pixels.length;i+=4)if(pixels[i]===255 && pixels[i+1]===218 && pixels[i+2]===133)return true;
                 return false;
             };
             if(!await gold(1,500) || !await gold(2,514))throw Error('Suggested heads were not highlighted automatically');
+            await window.tap4kSaveBeforeQuit();
+            row.dispatchEvent(new PointerEvent('pointerenter'));
+            if(!await gold(2,500,0))throw Error('Missing chord destination ghost');
+            if((await restore()).chart.p.notes.find(n=>n.lane===2).t!==514)throw Error('Hover edited the chart');
+            row.dispatchEvent(new PointerEvent('pointerleave'));
             headClick(2,514);await window.tap4kSaveBeforeQuit();
             if(!await check(514,1014) || list.children.length || await gold(1,514))throw Error('Grid click did not use the later tap as the exact chord anchor');
             key('z','KeyZ',true);
@@ -997,6 +1002,50 @@ import UniformTypeIdentifiers
             await window.tap4kSaveBeforeQuit();
             const {chart}=await (await import('./storage.js')).restore();
             if(chart.p.notes.length!==1 || chart.p.notes[0].t!==8000) throw Error('Section undo failed');
+            return true;
+            """)
+        _ = try await evaluate("""
+            const get=id=>document.getElementById(id), grid=get('grid'), box=grid.getBoundingClientRect();
+            const {restore}=await import('./storage.js'), {geometry}=await import('./render.js');
+            const project=(await restore()).chart.p;
+            get('rewind').click();
+            const g=geometry(grid,{p:project,desktop:true,prefs:{speed:1,rate:1,sv:true}},0);
+            const event=(lane,t)=>({pointerId:91,bubbles:true,button:0,clientX:box.left+g.left+(lane+.5)*g.col,clientY:box.top+g.y(t)});
+            grid.setPointerCapture=()=>{};
+            document.querySelector('[data-tool="draw"]').click();
+            [250,500,750].forEach((t,lane)=>{
+                for(const type of ['pointerdown','pointerup'])grid.dispatchEvent(new PointerEvent(type,event(lane,t)));
+            });
+            delete grid.setPointerCapture;
+            document.querySelector('[data-tool="select"]').click();
+            grid.dispatchEvent(new MouseEvent('dblclick',event(1,500)));
+            get('noteStart').value='517';get('applyNote').click();
+            get('suggestSpacing').click();
+            const row=get('spacingList').querySelector('.suggested-run');
+            if(!row?.textContent.includes('1/2 beat'))throw Error('Missing eighth-note spacing suggestion');
+            const read=async()=>{await window.tap4kSaveBeforeQuit();return (await restore()).chart.p.notes.map(n=>n.t).join(',')};
+            const saved=await read();
+            row.dispatchEvent(new PointerEvent('pointerenter'));
+            await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+            const pixels=grid.getContext('2d').getImageData(Math.round((g.left+1.5*g.col)*grid.width/grid.clientWidth),
+                Math.round(g.y(500)*grid.height/grid.clientHeight)-2,1,5).data;
+            if(!pixels.some((v,i)=>i%4===0 && v===134 && pixels[i+1]===199 && pixels[i+2]===255))
+                throw Error('Missing blue destination ghost');
+            if(await read()!==saved)throw Error('Spacing hover edited the chart');
+            row.lastElementChild.click();
+            if(await read()!=='250,500,750,8000')throw Error('Spacing application differs from preview');
+            get('undo').click();
+            if(await read()!==saved)throw Error('Spacing undo did not restore the original notes');
+            get('rewind').click();
+            for(const type of ['pointerdown','pointerup']){
+                grid.setPointerCapture=()=>{};
+                grid.dispatchEvent(new PointerEvent(type,event(1,517)));
+            }
+            delete grid.setPointerCapture;
+            if(await read()!=='250,500,750,8000')throw Error('Clicking a blue note did not apply the run');
+            get('undo').click();get('suggestSpacing').click();
+            for(let i=0;i<4;i++)get('undo').click();
+            if(await read()!=='8000')throw Error('Spacing fixture cleanup');
             return true;
             """)
         player.command("dockSongs")

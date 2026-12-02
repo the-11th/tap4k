@@ -120,8 +120,10 @@
             </div>
           </div>
           <div class="switchrow suggestion-switch"><label id="suggestLabel" for="suggestAlign">Alignment suggestions</label><button id="suggestAlign" role="switch" aria-labelledby="suggestLabel" aria-controls="suggestionList" aria-checked="false" class="switch"><b></b></button></div>
-          <label id="toleranceControl" class="tolerance" hidden><input id="tolerance" aria-label="Alignment tolerance in milliseconds" type="number" min="0" max="1000" step="1"> ms</label>
           <div id="suggestionList" aria-label="Suggested chords" hidden></div>
+          <div class="switchrow suggestion-switch"><label for="suggestSpacing">Spacing suggestions</label><button id="suggestSpacing" role="switch" aria-label="Spacing suggestions" aria-controls="spacingList" aria-checked="false" class="switch"><b></b></button></div>
+          <label id="toleranceControl" class="tolerance" hidden><input id="tolerance" aria-label="Alignment tolerance in milliseconds" type="number" min="0" max="1000" step="1"> ms</label>
+          <div id="spacingList" aria-label="Suggested note spacing" hidden></div>
           <div class="rulerule"></div><div class="switchrow speed"><label for="speed">Scroll speed</label><output id="speedRead">1.0×</output></div>
           <input id="speed" class="range" type="range" min=".5" max="3" step=".1" value="1">
         </div>

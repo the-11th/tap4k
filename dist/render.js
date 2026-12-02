@@ -170,6 +170,11 @@ export function renderGrid(c, s, t) {
     g.fillRect(x, top, nw, thickness);
     g.fillStyle = '#ffffff63';
     g.fillRect(x + 2, top + 1, nw - 4, 2);
+    if (s.spacingAnchors?.has(n.id)) {
+      g.strokeStyle = '#86c7ff';
+      g.lineWidth = 2;
+      g.strokeRect(x-1,top-1,nw+2,thickness+2);
+    }
     if (s.suggestedAnchors?.has(n.id + ':end')) {
       g.strokeStyle = '#ffda85';
       g.lineWidth = 2;
@@ -192,6 +197,27 @@ export function renderGrid(c, s, t) {
   visitVisibleNotes(index, bottomTime, topTime, n => {
     if (n.id !== s.ghost?.id && !(s.groupPreview && s.sectionIds.has(n.id))) note(n);
   });
+  if (s.proposal) {
+    const {moves,spacing} = s.proposal.plan;
+    const tint = spacing ? '#86c7ff' : '#ffda85';
+    g.save();
+    g.lineWidth = 1.5;
+    g.setLineDash([4,3]);
+    for (const n of moves) {
+      const start = y(n.t), end = n.end==null ? start : y(n.end);
+      if (start < -8 || end > hit+12) continue;
+      const x = left+n.lane*col+3, w = col-6;
+      const top = Math.max(-12,Math.min(start-9,end-3)), bottom = Math.min(hit+7,start+6);
+      g.fillStyle = tint+'55';
+      g.fillRect(x,top,w,bottom-top);
+      g.strokeStyle = tint;
+      g.strokeRect(x+.75,top+.75,w-1.5,bottom-top-1.5);
+      g.fillStyle = tint;
+      g.fillRect(x,start-1,w,2);
+      if (n.end!=null) g.fillRect(x,end-1,w,2);
+    }
+    g.restore();
+  }
   if (s.groupPreview) for (const n of s.groupPreview) note(n, true);
   if (s.ghost) note(s.ghost, true);
   if (s.running === 'record')

@@ -116,10 +116,10 @@ dialog:has(.crop-editor) {width:min(860px,calc(100vw - 32px))}
 #alignment {margin-top:8px}
 #overwriteControl {gap:5px;cursor:pointer;white-space:nowrap;font-size:12px}
 .suggestion-switch {margin-top:12px}
-#suggestionList {max-height:140px;overflow:auto;margin-top:5px;font:12px var(--ui);color:var(--muted)}
-.suggested-chord {display:flex;align-items:center;justify-content:space-between;gap:6px}
-.suggested-chord button {padding:4px 0;font:inherit;text-align:left}
-.suggested-chord button:last-child {color:var(--pink)}
+:is(#suggestionList,#spacingList) {max-height:140px;overflow:auto;margin-top:5px;font:12px var(--ui);color:var(--muted)}
+:is(.suggested-chord,.suggested-run) {display:flex;align-items:center;justify-content:space-between;gap:6px}
+:is(.suggested-chord,.suggested-run) button {padding:4px 0;font:inherit;text-align:left}
+:is(.suggested-chord,.suggested-run) button:last-child {color:var(--pink)}
 #alignSection,#applyQuantize {font:600 12px var(--ui);color:var(--pink);padding:3px 0}
 #testBpm[aria-pressed="true"] {color:#fff}
 #timingNudges {margin-bottom:10px}
@@ -162,7 +162,7 @@ dialog:has(.crop-editor) {width:min(860px,calc(100vw - 32px))}
 #rateBar button {font-family:var(--mono);min-width:32px}
 #rateBar button:disabled {cursor:default;opacity:.8}
 .timing-actions {justify-content:center;align-items:baseline;text-align:center}
-.timing-actions button,#alignment button,#sectionMoves button,#timingNudges button,.suggested-chord button {font:600 13px var(--ui)}
+.timing-actions button,#alignment button,#sectionMoves button,#timingNudges button,:is(.suggested-chord,.suggested-run) button {font:600 13px var(--ui)}
 #toolset {margin:10px 0 4px}
 .tolerance {display:flex;align-items:center;gap:5px;font:12px var(--mono);color:var(--muted)}
 .tolerance input {width:6ch;padding:3px 5px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:4px;font:inherit}
@@ -174,3 +174,5 @@ dialog:has(.crop-editor) {width:min(860px,calc(100vw - 32px))}
 #songSeek::-webkit-slider-runnable-track {height:12px;background:transparent}
 #songSeek::-webkit-slider-thumb {appearance:none;-webkit-appearance:none;width:8px;height:12px;border-radius:3px;background:#efb5d0}
 #strainGraph {position:absolute;right:8px;bottom:100%;width:min(24%,300px);height:25px;pointer-events:auto}
+
+.suggested-run button:last-child {color:#86c7ff}
