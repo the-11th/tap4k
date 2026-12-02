@@ -216,7 +216,8 @@ import WebKit
                 if(img.naturalWidth!==768 || img.naturalHeight!==768 || !tile.textContent.trim()) throw Error('Invalid cover '+tile.dataset.cover);
                 seen.add(img.src);
             }));
-            if(seen.size!==50) throw Error('Cover library has duplicate paths');
+            if(seen.size!==50 || tiles[0].textContent!=='Signal Bloom' || tiles[49].textContent!=='Last Light')
+                throw Error('Cover library titles or paths are out of order');
             return true;
             """)
         try await snapshot("cover-picker")

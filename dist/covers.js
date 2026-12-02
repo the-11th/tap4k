@@ -1,4 +1,13 @@
 export const coverTitles = [
+  "Signal Bloom",
+  "Night Arcade",
+  "Paper Current",
+  "Copper Orbit",
+  "Frostline",
+  "Static Garden",
+  "Amber Terminal",
+  "Deep Drift",
+  "Parallel",
   "Cloud Circuit",
   "Blue Hour",
   "Prism Lake",
@@ -40,15 +49,6 @@ export const coverTitles = [
   "Saffron",
   "Parallel Dawn",
   "Last Light",
-  "Signal Bloom",
-  "Night Arcade",
-  "Paper Current",
-  "Copper Orbit",
-  "Frostline",
-  "Static Garden",
-  "Amber Terminal",
-  "Deep Drift",
-  "Parallel",
 ];
 export function coverPath(index) {
   return './assets/covers/' + String(index + 1).padStart(2, '0') + '.jpg';
