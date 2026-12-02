@@ -171,6 +171,11 @@ export function renderGrid(c, s, t) {
     g.fillRect(x, top, nw, thickness);
     g.fillStyle = '#ffffff63';
     g.fillRect(x + 2, top + 1, nw - 4, 2);
+    if (s.suggestedAnchors?.has(n.id)) {
+      g.strokeStyle = '#ffda85';
+      g.lineWidth = 2;
+      g.strokeRect(x - 3, top - 3, nw + 6, thickness + 6);
+    }
     const inRange = s.sectionRange && n.t >= s.sectionRange[0] && n.t <= s.sectionRange[1];
     if (n.id === s.selected || s.mode === 'edit' && (s.sectionIds?.size ? s.sectionIds.has(n.id) : inRange)) {
       g.strokeStyle = '#fff';

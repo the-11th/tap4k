@@ -829,11 +829,35 @@ import UniformTypeIdentifiers
             toggle.click();
             const row=list.querySelector('.suggested-chord');
             if(!row || !row.textContent.includes('14 ms') || list.hidden)throw Error('Missed slightly staggered chord');
-            row.firstElementChild.click();
+            const headClick = (lane,time)=>{
+                const options={pointerId:89,button:0,bubbles:true,clientX:box.left+g.left+(lane+.5)*g.col,clientY:box.top+g.y(time)};
+                grid.setPointerCapture=()=>{};
+                for(const type of ['pointerdown','pointerup'])grid.dispatchEvent(new PointerEvent(type,options));
+                delete grid.setPointerCapture;
+            };
+            const gold = async(lane,time)=>{
+                await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+                window.tap4kDisplayFrame();
+                const x=Math.round((g.left+(lane+.5)*g.col)*grid.width/grid.clientWidth);
+                const y=Math.round((g.y(time)-12)*grid.height/grid.clientHeight);
+                const pixels=grid.getContext('2d').getImageData(x,y-2,1,5).data;
+                for(let i=0;i<pixels.length;i+=4)if(pixels[i]===255 && pixels[i+1]===218 && pixels[i+2]===133)return true;
+                return false;
+            };
+            if(!await gold(1,500) || !await gold(2,514))throw Error('Suggested heads were not highlighted automatically');
+            headClick(2,514);await window.phaseformSaveBeforeQuit();
+            if(!await check(514,1014) || list.children.length || await gold(1,514))throw Error('Grid click did not use the later tap as the exact chord anchor');
+            key('z','KeyZ',true);
+            if(!await gold(1,500))throw Error('Undo did not restore the automatic highlight');
+            headClick(1,500);await window.phaseformSaveBeforeQuit();
+            if(!await check(500,1000))throw Error('Grid click did not use the hold head as the anchor');
+            key('z','KeyZ',true);
+            const restoredRow=list.querySelector('.suggested-chord');
+            restoredRow.firstElementChild.click();
             await window.phaseformSaveBeforeQuit();
             if((await restore()).chart.p.notes.find(n=>n.lane===2).t!==514 || document.querySelector('#sectionInfo').textContent!=='2 notes selected')
                 throw Error('Suggestion preview changed the chart or missed the notes');
-            row.lastElementChild.click();await window.phaseformSaveBeforeQuit();
+            restoredRow.lastElementChild.click();await window.phaseformSaveBeforeQuit();
             if(!await check(500,1000) || list.children.length)throw Error('Applying suggestion did not resolve the chord');
             key('z','KeyZ',true);
             if(!list.querySelector('.suggested-chord'))throw Error('Undo did not restore the suggestion');

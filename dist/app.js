@@ -694,6 +694,7 @@ function showResults() {
   };
 }
 let rangeGesture = null, sectionAction = null, suggestionIndex = null;
+const suggestedGroups = new Map();
 function clearSection() {
   s.sectionIds.clear();
   s.sectionRange = rangeGesture = null;
@@ -726,12 +727,17 @@ function updateAlignmentSuggestions() {
   toggle.setAttribute('aria-checked', prefs.suggestAlign);
   toggle.classList.toggle('on', prefs.suggestAlign);
   list.hidden = !prefs.suggestAlign || s.mode !== 'edit' || !!s.running || !!library?.visible;
+  s.suggestedAnchors = !list.hidden && s.tool === 'select' && !sectionAction ? suggestedGroups : null;
+  $('suggestionHint').hidden = !s.suggestedAnchors?.size;
   if (list.hidden) return;
   const index = chartIndex(s.p);
   if (index === suggestionIndex) return;
   suggestionIndex = index;
   const suggestions = alignmentSuggestions(s.p, s.duration);
-  list.replaceChildren(...suggestions.map(({group, target, spread}) => {
+  suggestedGroups.clear();
+  list.replaceChildren(...suggestions.map(({group, anchors, target, spread}) => {
+    const ids = new Set(group.map(n => n.id));
+    for (const anchor of anchors) suggestedGroups.set(anchor.id, ids);
     const row = document.createElement('div'), preview = document.createElement('button');
     const apply = document.createElement('button');
     row.className = 'suggested-chord';
@@ -753,18 +759,23 @@ function updateAlignmentSuggestions() {
     row.append(preview, apply);
     return row;
   }));
+  $('suggestionHint').hidden = !s.suggestedAnchors?.size;
   if (!suggestions.length) list.textContent = 'No nearby note heads.';
 }
-$('suggestAlign').onclick = () => { prefs.suggestAlign = !prefs.suggestAlign; pref(); };
-function moveSection(options) {
-  if (s.running || s.mode !== 'edit' || (!options.divisor && !s.sectionIds.size)) return;
+$('suggestAlign').onclick = () => {
+  prefs.suggestAlign = !prefs.suggestAlign;
+  if (prefs.suggestAlign) chooseTool('select');
+  pref();
+};
+function moveSection(options, ids = s.sectionIds) {
+  if (s.running || s.mode !== 'edit' || (!options.divisor && !ids.size)) return;
   try {
     let moved;
     if (options.divisor)
-      moved = quantizeNotes(s.p.notes, s.sectionIds.size ? s.sectionIds : null, s.p.points, options.divisor, s.duration);
+      moved = quantizeNotes(s.p.notes, ids.size ? ids : null, s.p.points, options.divisor, s.duration);
     else if (options.alignTo)
-      moved = alignNotes(s.p.notes, s.sectionIds, options.alignTo, s.duration);
-    else moved = shiftSection(s.p.notes, s.sectionIds, s.p.points, s.duration, options);
+      moved = alignNotes(s.p.notes, ids, options.alignTo, s.duration);
+    else moved = shiftSection(s.p.notes, ids, s.p.points, s.duration, options);
     sectionAction = null;
     if (moved === s.p.notes) { updateSectionControls(); msg('Notes are already aligned.'); return; }
     const before = snapshot();
@@ -1042,6 +1053,7 @@ grid.onpointerdown = e => {
       {id: id(), lane: l, t: snap(raw, s.p.points, gridMode(), s.duration), end: null};
   drag = {
     note,
+    suggestedGroup: at && Math.abs(pt.y - g.y(note.t)) <= 9 && s.suggestedAnchors?.get(note.id),
     before: snapshot(),
     start: pt,
     raw,
@@ -1054,11 +1066,15 @@ grid.onpointerdown = e => {
 };
 grid.onpointermove = e => {
   if (extendRange(e,grid)) return;
-  if (!drag) return;
+  if (!drag || drag.pointer !== e.pointerId) return;
   const g = geometry(grid, s, s.pos), pt = localXY(e, grid),
         l = clamp(Math.floor((pt.x - g.left) / g.col), 0, 3),
         raw = clamp(g.time(pt.y), 0, s.duration),
         q = v => snap(v, s.p.points, gridMode(), s.duration), n = {...drag.note};
+  if (drag.suggestedGroup) {
+    if (Math.hypot(pt.x - drag.start.x, pt.y - drag.start.y) < 4) return;
+    drag.suggestedGroup = null;
+  }
   if (drag.kind === 'tail')
     n.end = Math.max(n.t + 1, q(raw));
   else if (drag.kind === 'move') {
@@ -1076,10 +1092,16 @@ grid.onpointermove = e => {
 };
 grid.onpointerup = e => {
   if (extendRange(e,grid,true)) return;
-  if (!drag) return;
+  if (!drag || drag.pointer !== e.pointerId) return;
   const n = s.ghost, b = drag.before, old = drag.note, kind = drag.kind;
+  const group = drag.suggestedGroup, pt = localXY(e, grid);
+  const tapped = group && Math.hypot(pt.x - drag.start.x, pt.y - drag.start.y) < 4;
   drag = null;
   s.ghost = null;
+  if (tapped && s.suggestedAnchors?.get(old.id) === group) {
+    moveSection({alignTo:old}, group);
+    return;
+  }
   if (collision(n, s.p.notes)) {
     msg('Notes cannot overlap in one lane.');
     dirty = true;

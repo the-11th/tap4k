@@ -18,7 +18,7 @@ export function alignmentSuggestions(project, duration) {
 
     const median = group[Math.floor((group.length-1)/2)].t;
     const candidates = [...group].sort((a,b) => Math.abs(a.t-median) - Math.abs(b.t-median));
-    const target = candidates.find(anchor => group.every(note => {
+    const anchors = candidates.filter(anchor => group.every(note => {
       if (note.t === anchor.t) return true;
       const lane = lanes[note.lane];
       const index = partitionPoint(lane, item => item.note.t < note.t);
@@ -27,7 +27,7 @@ export function alignmentSuggestions(project, duration) {
       return tail <= duration && !(previous && (previous.latestEnd > anchor.t || previous.note.t === anchor.t)) &&
              !(next && (next.t < tail || next.t === anchor.t));
     }));
-    if (target) suggestions.push({group, target, spread});
+    if (anchors.length) suggestions.push({group, anchors, target:anchors[0], spread});
   }
   return suggestions;
 }

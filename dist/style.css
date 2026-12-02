@@ -115,6 +115,7 @@ dialog:has(.crop-editor) {width:min(860px,calc(100vw - 32px))}
 #alignHint {width:100%;color:var(--muted);font:12px/1.5 var(--ui)}
 #alignment {margin-top:8px}
 .suggestion-switch {margin-top:12px}
+#suggestionHint {margin-top:5px;color:#ffda85;font:12px var(--ui)}
 #suggestionList {max-height:140px;overflow:auto;margin-top:5px;font:12px var(--ui);color:var(--muted)}
 .suggested-chord {display:flex;align-items:center;justify-content:space-between;gap:6px}
 .suggested-chord button {padding:4px 0;font:inherit;text-align:left}

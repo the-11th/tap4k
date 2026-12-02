@@ -103,7 +103,8 @@ test('chord suggestions use the local tempo, distinct lanes and a bounded total 
                  note(1995,1),note(2002,2),note(2500,1),note(2515,2)];
   const suggested = alignmentSuggestions({notes,points},3500);
   assert.equal(suggested.length,1);
-  const [{group,target,spread}] = suggested;
+  const [{group,anchors,target,spread}] = suggested;
+  assert.deepEqual(new Set(anchors.map(n=>n.t)),new Set([600,613,620]));
   assert.deepEqual(group.map(n=>n.t),[600,613,620]);
   assert.equal(target.t,613);
   assert.equal(spread,20);
@@ -115,6 +116,7 @@ test('suggestion anchors avoid hold collisions and the end of the song', () => {
   assert.deepEqual(alignmentSuggestions({notes,points},1500),[]);
   const [suggestion] = alignmentSuggestions({notes,points},1600);
   assert.equal(suggestion.target.t,1010);
+  assert.deepEqual(suggestion.anchors.map(n=>n.t),[1010]);
 });
 
 test('multiband pulse detection resolves a 102 BPM drum beat under syncopated triplets', () => {
