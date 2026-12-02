@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {chartIndex, invalidateChart, visitVisibleNotes, sampleControlAt} from '../dist/chart-index.js';
+import {chartIndex, invalidateChart, visitVisibleNotes, noteIdsOnLine, sampleControlAt} from '../dist/chart-index.js';
 import {drawDifficulty, geometry} from '../dist/render.js';
 import {sectionDifficulty} from '../dist/difficulty.js';
 
@@ -19,6 +19,17 @@ test('viewport includes long holds which started offscreen, partial overlaps and
   assert.deepEqual(inView(map,50000,50040),[0,50000,50040]);
   assert.deepEqual(inView(map,100000,100001),[0,100001]);
   assert.deepEqual(inView(map,110000,120000),[]);
+});
+test('line selection matches single notes, held starts and releases at the exact timestamp',()=>{
+  const notes = [
+    {id:'release',lane:0,t:100,end:500}, {id:'single',lane:1,t:500},
+    {id:'start',lane:2,t:500,end:700}, {id:'crossing',lane:3,t:450,end:650},
+    {id:'near',lane:1,t:501}
+  ];
+  const index = chartIndex({...map,notes});
+  assert.deepEqual(noteIdsOnLine(index,500),['release','single','start']);
+  assert.deepEqual(noteIdsOnLine(index,501),['near']);
+  assert.deepEqual(noteIdsOnLine(index,550),[]);
 });
 test('scroll-distance inverse survives BPM, inherited velocity, and playback rate changes',()=>{
   const state={p:map,mode:'practice',prefs:{speed:1,sv:true,rate:1.5}};

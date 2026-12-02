@@ -91,48 +91,64 @@
       <section class="panel inspector">
         <div class="panelhead"><h2>Timing</h2><button id="timingMore" class="textIcon" title="Edit timing points" aria-label="Edit timing points"><i data-i="sliders"></i></button></div>
         <div class="inspectBody">
-          <div class="timing-actions"><button id="editorTrim" type="button" hidden>Trim audio</button><button id="editorDetect" type="button">Detect BPM</button><button id="testBpm" aria-pressed="false" type="button">Test BPM</button></div>
-          <div class="pair"><label>Tempo<div class="numberbox"><input id="bpm" type="number" step=".01" min="15" max="999" value="128"><small>BPM</small></div></label>
-            <label>Beatmap offset<div class="numberbox"><input id="offset" type="number" step="1" value="0"><small>ms</small></div></label></div>
-          <div id="timingNudges" hidden><button data-nudge="bpm" data-step="-1">−1 BPM</button><button data-nudge="bpm" data-step="1">+1 BPM</button><button data-nudge="offset" data-step="-5">−5 ms</button><button data-nudge="offset" data-step="5">+5 ms</button></div>
-          <div class="fieldHeading">Timing points</div><div id="pointNav" aria-label="Seek to timing point"></div>
-          <div class="rulerule"></div><div class="switchrow"><label for="smart">Adaptive beat snap</label><button id="smart" role="switch" aria-checked="true" aria-label="Adaptive beat snap" class="switch on"><b></b></button></div>
-          <label class="gridlabel" for="division">Beat snap divisor</label><select id="division"></select>
-        <div class="tools" id="toolset">
-          <button class="tool active" data-tool="select" aria-label="Select and move notes" title="Select (V)"><i data-i="cursor"></i></button>
-          <button class="tool" data-tool="range" aria-label="Select a section" title="Select a section on the grid or timeline (Shift-drag)"><i data-i="range"></i></button>
-          <button class="tool" data-tool="draw" aria-label="Draw notes" title="Place notes (B)"><i data-i="pencil"></i></button>
-          <button class="tool" data-tool="erase" aria-label="Erase notes" title="Erase notes (E)"><i data-i="eraser"></i></button>
-          <b></b><button class="tool" id="undo" title="Undo" aria-label="Undo"><i data-i="undo"></i></button>
-          <button class="tool" id="redo" title="Redo" aria-label="Redo"><i data-i="redo"></i></button>
-        </div>
-        <div id="sectionEdit" hidden><span id="sectionInfo" role="status"></span><div id="sectionMoves">
-          <button id="earlierBeat" title="Move selection one beat earlier">−1 beat</button>
-          <button id="laterBeat" title="Move selection one beat later">+1 beat</button>
-          <button id="placeSection">Place on grid</button><button id="clearSection">Clear</button>
-        </div></div>
-          <div id="alignment" hidden>
-            <button id="alignSection" title="Align (A)" aria-keyshortcuts="A" aria-pressed="false" aria-controls="alignGrid">Align</button>
-            <div id="alignGrid" hidden>
-              <span id="alignHint" role="status"></span>
-              <select id="alignDivision" aria-label="Alignment note value"></select>
-              <button id="applyQuantize" type="button">Snap selection</button>
+          <section class="inspector-group" aria-label="Timing">
+            <div class="timing-actions"><button id="editorTrim" type="button" hidden>Trim audio</button><button id="editorDetect" type="button">Detect BPM</button><button id="testBpm" aria-pressed="false" type="button">Test BPM</button></div>
+            <div class="pair"><label>Tempo<div class="numberbox"><input id="bpm" type="number" step=".01" min="15" max="999" value="128"><small>BPM</small></div></label>
+              <label>Beatmap offset<div class="numberbox"><input id="offset" type="number" step="1" value="0"><small>ms</small></div></label></div>
+            <div id="timingNudges" hidden><button data-nudge="bpm" data-step="-1">−1 BPM</button><button data-nudge="bpm" data-step="1">+1 BPM</button><button data-nudge="offset" data-step="-5">−5 ms</button><button data-nudge="offset" data-step="5">+5 ms</button></div>
+            <div class="fieldHeading">Timing points</div><div id="pointNav" aria-label="Seek to timing point"></div>
+          </section>
+          <section class="inspector-group" aria-label="Beat snap">
+            <div class="switchrow"><label for="smart">Adaptive beat snap</label><button id="smart" role="switch" aria-checked="true" aria-label="Adaptive beat snap" class="switch on"><b></b></button></div>
+            <label class="gridlabel" for="division">Beat snap divisor</label><select id="division"></select>
+          </section>
+          <section class="inspector-group" aria-label="Note editing">
+            <h3>Note editing</h3>
+            <div class="tools" id="toolset">
+              <button class="tool active" data-tool="select" aria-label="Select and move notes" title="Select (V)"><i data-i="cursor"></i></button>
+              <button class="tool" data-tool="range" aria-label="Select a section" title="Select a section on the grid or timeline (Shift-drag)"><i data-i="range"></i></button>
+              <button class="tool" data-tool="draw" aria-label="Draw notes" title="Place notes (B)"><i data-i="pencil"></i></button>
+              <button class="tool" data-tool="erase" aria-label="Erase notes" title="Erase notes (E)"><i data-i="eraser"></i></button>
+              <b></b><button class="tool" id="undo" title="Undo" aria-label="Undo"><i data-i="undo"></i></button>
+              <button class="tool" id="redo" title="Redo" aria-label="Redo"><i data-i="redo"></i></button>
             </div>
-          </div>
-          <div class="switchrow suggestion-switch">
-            <label for="suggestAlign">Alignment<span> suggestions</span></label>
-            <label class="tolerance" title="Maximum time spread for a chord" hidden><input id="alignmentTolerance" aria-label="Alignment tolerance in milliseconds" type="number" min="0" max="1000" step="1"> ms</label>
-            <button id="suggestAlign" role="switch" aria-label="Alignment suggestions" aria-controls="suggestionList" aria-checked="false" class="switch"><b></b></button>
-          </div>
-          <div id="suggestionList" aria-label="Suggested chords" hidden></div>
-          <div class="switchrow suggestion-switch">
-            <label for="suggestSpacing">Spacing<span> suggestions</span></label>
-            <label class="tolerance" title="Maximum deviation from the suggested interval for each consecutive row gap" hidden><input id="spacingTolerance" aria-label="Spacing tolerance in milliseconds" type="number" min="0" max="1000" step="1"> ms</label>
-            <button id="suggestSpacing" role="switch" aria-label="Spacing suggestions" aria-controls="spacingList" aria-checked="false" class="switch"><b></b></button>
-          </div>
-          <div id="spacingList" aria-label="Suggested note spacing" hidden></div>
-          <div class="rulerule"></div><div class="switchrow speed"><label for="speed">Scroll speed</label><output id="speedRead">1.0×</output></div>
-          <input id="speed" class="range" type="range" min=".5" max="3" step=".1" value="1">
+            <div class="switchrow">
+              <label for="highlightLine">Highlight line</label>
+              <button id="highlightLine" role="switch" aria-label="Highlight line" title="Select every note starting or ending on the clicked line" aria-checked="false" class="switch"><b></b></button>
+            </div>
+            <div id="sectionEdit" hidden><span id="sectionInfo" role="status"></span><div id="sectionMoves">
+              <button id="earlierBeat" title="Move selection one beat earlier">−1 beat</button>
+              <button id="laterBeat" title="Move selection one beat later">+1 beat</button>
+              <button id="placeSection">Place on grid</button><button id="clearSection">Clear</button>
+            </div></div>
+            <div id="alignment" hidden>
+              <button id="alignSection" title="Align (A)" aria-keyshortcuts="A" aria-pressed="false" aria-controls="alignGrid">Align</button>
+              <div id="alignGrid" hidden>
+                <span id="alignHint" role="status"></span>
+                <select id="alignDivision" aria-label="Alignment note value"></select>
+                <button id="applyQuantize" type="button">Snap selection</button>
+              </div>
+            </div>
+          </section>
+          <section class="inspector-group" aria-label="Suggestions">
+            <h3>Suggestions</h3>
+            <div class="switchrow suggestion-switch">
+              <label for="suggestAlign">Alignment</label>
+              <label class="tolerance" title="Maximum time spread for a chord" hidden><input id="alignmentTolerance" aria-label="Alignment tolerance in milliseconds" type="number" min="0" max="1000" step="1"> ms</label>
+              <button id="suggestAlign" role="switch" aria-label="Alignment suggestions" aria-controls="suggestionList" aria-checked="false" class="switch"><b></b></button>
+            </div>
+            <div id="suggestionList" aria-label="Suggested chords" hidden></div>
+            <div class="switchrow suggestion-switch">
+              <label for="suggestSpacing">Spacing</label>
+              <label class="tolerance" title="Maximum deviation from the suggested interval for each consecutive row gap" hidden><input id="spacingTolerance" aria-label="Spacing tolerance in milliseconds" type="number" min="0" max="1000" step="1"> ms</label>
+              <button id="suggestSpacing" role="switch" aria-label="Spacing suggestions" aria-controls="spacingList" aria-checked="false" class="switch"><b></b></button>
+            </div>
+            <div id="spacingList" aria-label="Suggested note spacing" hidden></div>
+          </section>
+          <section class="inspector-group" aria-label="Scroll speed">
+            <div class="switchrow speed"><label for="speed">Scroll speed</label><output id="speedRead">1.0×</output></div>
+            <input id="speed" class="range" type="range" min=".5" max="3" step=".1" value="1">
+          </section>
         </div>
       </section>
     </aside>

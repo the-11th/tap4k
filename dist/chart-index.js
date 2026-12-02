@@ -88,6 +88,14 @@ export function visitVisibleNotes(index, start, end, visit) {
   }
 }
 
+export function noteIdsOnLine(index, time) {
+  const ids = [];
+  visitVisibleNotes(index, time, time, note => {
+    if (note.t === time || note.end === time) ids.push(note.id);
+  });
+  return ids;
+}
+
 export function scrollDistance(segments, t) {
   if (!segments) return t;
   const i = partitionPoint(segments, point => point.t <= t) - 1;

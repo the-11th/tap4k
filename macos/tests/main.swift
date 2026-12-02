@@ -957,8 +957,8 @@ import UniformTypeIdentifiers
             if(row.getAttribute('aria-current')!=='true' || document.querySelector('#sectionInfo').textContent!=='2 notes selected')
                 throw Error('Right arrow did not select the suggested chord');
             document.querySelector('#clearSection').click();document.querySelector('#rewind').click();
-            const headClick = (lane,time)=>{
-                const options={pointerId:89,button:0,bubbles:true,clientX:box.left+g.left+(lane+.5)*g.col,clientY:box.top+g.y(time)};
+            const headClick = (lane,time,metaKey=false)=>{
+                const options={pointerId:89,button:0,bubbles:true,metaKey,clientX:box.left+g.left+(lane+.5)*g.col,clientY:box.top+g.y(time)};
                 grid.setPointerCapture=()=>{};
                 for(const type of ['pointerdown','pointerup'])grid.dispatchEvent(new PointerEvent(type,options));
                 delete grid.setPointerCapture;
@@ -978,6 +978,10 @@ import UniformTypeIdentifiers
             if(!await gold(2,500,0))throw Error('Missing chord destination ghost');
             if((await restore()).chart.p.notes.find(n=>n.lane===2).t!==514)throw Error('Hover edited the chart');
             row.dispatchEvent(new PointerEvent('pointerleave'));
+            const line=document.querySelector('#highlightLine'), info=document.querySelector('#sectionInfo');
+            line.click();headClick(2,514);
+            if(info.textContent!=='1 note selected' || !list.children.length)throw Error('Line selection included a staggered note or applied a suggestion');
+            line.click();
             headClick(2,514);await window.tap4kSaveBeforeQuit();
             if(!await check(514,1014) || list.children.length || await gold(1,514))throw Error('Grid click did not use the later tap as the exact chord anchor');
             key('z','KeyZ',true);
@@ -997,6 +1001,18 @@ import UniformTypeIdentifiers
             key('z','KeyZ',true);toggle.click();
             if(!list.hidden)throw Error('Turning off suggestions did not hide the list');
             document.querySelector('#rewind').click();
+            document.querySelector('#clearSection').click();line.click();headClick(2,500);
+            if(info.textContent!=='2 notes selected')throw Error('Clicking a chord selected only one lane');
+            key('3','Digit3');await window.tap4kSaveBeforeQuit();
+            if(!await check(750,1250))throw Error('Line selection did not move both notes together');
+            key('z','KeyZ',true);
+            headClick(1,1000);
+            if(info.textContent!=='1 note selected')throw Error('Clicking a held release kept the start row selected');
+            headClick(2,500,true);
+            if(info.textContent!=='2 notes selected')throw Error('Command-click did not include the whole row');
+            headClick(1,500,true);
+            if(!document.querySelector('#sectionEdit').hidden)throw Error('Command-click did not remove the whole row');
+            line.click();
             document.querySelector('#clearSection').click();headClick(2,500);
             key('3','Numpad3');await window.tap4kSaveBeforeQuit();
             const singles=(await restore()).chart.p.notes;
@@ -1070,6 +1086,10 @@ import UniformTypeIdentifiers
             if(active('suggestSpacing') || !active('suggestAlign') || !spacing.parentElement.hidden)
                 throw Error('Alignment did not switch spacing off');
             checkRow(align,get('suggestAlign'));set(align,4);
+            const right=get('smart').getBoundingClientRect().right;
+            for(const id of ['highlightLine','suggestAlign','suggestSpacing']){
+                if(Math.abs(get(id).getBoundingClientRect().right-right)>1)throw Error('Misaligned inspector switch '+id);
+            }
             get('suggestSpacing').click();
             if(active('suggestAlign') || !active('suggestSpacing') || !align.parentElement.hidden)
                 throw Error('Spacing did not switch alignment off');

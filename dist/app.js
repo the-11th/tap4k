@@ -9,7 +9,7 @@ import {openAudioTrim, cutAudio, trimProject} from './audio-trim.js';
 import {embeddedMp3Cover} from './mp3-cover.js';
 import {HitErrorMeter} from './meter.js';
 import {FrameClock} from './frame-clock.js';
-import {chartIndex, invalidateChart} from './chart-index.js';
+import {chartIndex, invalidateChart, noteIdsOnLine} from './chart-index.js';
 import {geometry, renderGrid, waveform, drawDifficulty, palettes} from './render.js';
 import {savedOffset, tapMeasurement, offsetEstimate} from './offset.js';
 import {StudioAudio, analyzeBuffer, hitsoundKits} from './audio.js';
@@ -33,6 +33,7 @@ const pauseScreen = createPauseScreen({
 let library, previewSource, previewGeneration = 0;
 const defaults = {
   smart: true,
+  highlightLine: false,
   suggestAlign: false,
   suggestSpacing: false,
   alignmentTolerance: 20,
@@ -240,6 +241,8 @@ function refresh() {
   $('record').querySelector('span').textContent = s.running === 'record' ? 'Stop' : 'Record';
   $('smart').classList.toggle('on', prefs.smart);
   $('smart').setAttribute('aria-checked', prefs.smart);
+  $('highlightLine').classList.toggle('on', prefs.highlightLine);
+  $('highlightLine').setAttribute('aria-checked', prefs.highlightLine);
   $('division').value = prefs.div;
   for (const button of $('rateBar').children) {
     button.setAttribute('aria-pressed', Number(button.value) === prefs.rate);
@@ -1266,7 +1269,7 @@ function hitAt(l, yy, geo) {
   return hit;
 }
 function directProposal(at, y, geo) {
-  if (!at) return null;
+  if (!at || prefs.highlightLine) return null;
   const gold = (at.tail || Math.abs(y-geo.y(at.n.t))<=9) &&
       s.suggestedAnchors?.get(at.n.id+(at.tail ? ':end' : ':start'));
   return gold || s.spacingAnchors?.get(at.n.id);
@@ -1292,17 +1295,28 @@ grid.onpointerdown = e => {
     moveSection({target:snap(raw,s.p.points,prefs.div,s.duration)});
     return;
   }
-  if (s.tool === 'select' && at && (e.metaKey || e.ctrlKey)) {
+  const selectingNote = s.tool === 'select' && at;
+  const lineIds = selectingNote && prefs.highlightLine
+      ? noteIdsOnLine(chartIndex(s.p), at.tail ? at.n.end : at.n.t) : null;
+  if (selectingNote && (e.metaKey || e.ctrlKey)) {
     if (s.selected) s.sectionIds.add(s.selected);
     s.selected = null;
-    if (s.sectionIds.has(at.n.id)) s.sectionIds.delete(at.n.id);
-    else s.sectionIds.add(at.n.id);
+    const ids = lineIds ?? [at.n.id];
+    const remove = ids.every(id => s.sectionIds.has(id));
+    for (const id of ids) {
+      if (remove) s.sectionIds.delete(id);
+      else s.sectionIds.add(id);
+    }
     s.sectionRange = null;
     updateSectionControls();
     dirty = true;
     return;
   }
-  const movingSelection = at && s.tool === 'select' && s.sectionIds.has(at.n.id);
+  if (lineIds && !s.sectionIds.has(at.n.id)) {
+    clearSection();
+    s.sectionIds = new Set(lineIds);
+  }
+  const movingSelection = selectingNote && s.sectionIds.has(at.n.id);
   if (!movingSelection) clearSection();
   updateSectionControls();
   if (s.tool === 'erase') {
@@ -1327,6 +1341,7 @@ grid.onpointerdown = e => {
       {id: id(), lane: l, t: snap(raw, s.p.points, gridMode(), s.duration), end: null};
   drag = {
     note,
+    lineIds,
     suggestedGroup: directProposal(at,pt.y,g),
     members: movingSelection ? s.p.notes.filter(n => s.sectionIds.has(n.id)) : null,
     before: snapshot(),
@@ -1399,7 +1414,7 @@ grid.onpointerup = e => {
   if (extendRange(e,grid,true)) return;
   if (!drag || drag.pointer !== e.pointerId) return;
   const n = s.ghost, b = drag.before, old = drag.note, kind = drag.kind;
-  const group = drag.suggestedGroup, pt = localXY(e, grid);
+  const {suggestedGroup: group, lineIds} = drag, pt = localXY(e, grid);
   const tapped = group && Math.hypot(pt.x - drag.start.x, pt.y - drag.start.y) < 4;
   drag = null;
   s.ghost = null;
@@ -1411,7 +1426,14 @@ grid.onpointerup = e => {
     const moved = s.groupPreview;
     s.groupPreview = null;
     dirty = true;
-    if (!moved) return;
+    if (!moved) {
+      if (lineIds) {
+        clearSection();
+        s.sectionIds = new Set(lineIds);
+        updateSectionControls();
+      }
+      return;
+    }
     const remaining = s.p.notes.filter(n => !s.sectionIds.has(n.id));
     if (moved.some(n => collision(n, remaining))) { msg('Notes cannot overlap in one lane.'); return; }
     s.p.notes = remaining.concat(moved);
@@ -2251,6 +2273,11 @@ $('division').innerHTML = divisors
 $('division').onchange = () => {
   prefs.div = +$('division').value;
   pref()
+};
+$('highlightLine').onclick = () => {
+  prefs.highlightLine = !prefs.highlightLine;
+  if (prefs.highlightLine) chooseTool('select');
+  pref();
 };
 $('smart').onclick = () => {
   prefs.smart = !prefs.smart;

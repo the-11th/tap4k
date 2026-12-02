@@ -113,22 +113,22 @@ dialog:has(.crop-editor) {width:min(860px,calc(100vw - 32px))}
 #alignGrid[hidden],#sectionMoves button[hidden] {display:none}
 #alignDivision {flex:0 1 auto;width:auto;max-width:100%;font:12px var(--ui);padding:4px}
 #alignHint {width:100%;color:var(--muted);font:12px/1.5 var(--ui)}
-#alignment {margin-top:8px}
 #overwriteControl {gap:5px;cursor:pointer;white-space:nowrap;font-size:12px}
-.inspectBody {container-type:inline-size}
-.suggestion-switch {margin-top:12px;gap:6px}
-.suggestion-switch>label:first-child {margin-right:auto}
-.suggestion-switch .tolerance,.suggestion-switch .switch {flex:none}
-@container (max-width:260px) {
-  .suggestion-switch:has(.tolerance:not([hidden]))>label:first-child span {display:none}
-}
-:is(#suggestionList,#spacingList) {max-height:140px;overflow:auto;margin-top:5px;font:12px var(--ui);color:var(--muted)}
+.inspector-group {display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.inspector-group + .inspector-group {margin-top:12px;border-top:1px solid var(--line);padding-top:12px}
+.inspector-group h3 {margin:0;font:650 14px var(--ui);color:var(--text)}
+.inspector-group :is(.fieldHeading,.gridlabel,.timing-actions) {margin:0}
+.inspector-group .switchrow {display:grid;grid-template-columns:minmax(0,1fr) auto 32px;gap:8px;min-height:25px}
+.inspector-group .switchrow>.switch {grid-column:3}
+.inspector-group .switchrow>output {grid-column:2/4;justify-self:end}
+.inspector-group .switchrow>label:first-child,.inspector-group :is(.fieldHeading,.gridlabel,.pair label) {font:500 13px var(--ui);color:var(--text)}
+.inspector-group #speed {margin:4px 0 6px}
+:is(#suggestionList,#spacingList) {max-height:140px;overflow:auto;font:12px var(--ui);color:var(--muted)}
 :is(.suggested-chord,.suggested-run) {display:flex;align-items:center;justify-content:space-between;gap:6px}
 :is(.suggested-chord,.suggested-run) button {padding:4px 0;font:inherit;text-align:left}
 :is(.suggested-chord,.suggested-run) button:last-child {color:var(--pink)}
 #alignSection,#applyQuantize {font:600 12px var(--ui);color:var(--pink);padding:3px 0}
 #testBpm[aria-pressed="true"] {color:#fff}
-#timingNudges {margin-bottom:10px}
 
 .editable-title {display:flex;align-items:center;gap:6px;min-width:0}
 .metadata-edit {display:none}
@@ -171,7 +171,7 @@ dialog:has(.crop-editor) {width:min(860px,calc(100vw - 32px))}
 #rateBar button:disabled {cursor:default;opacity:.8}
 .timing-actions {justify-content:center;align-items:baseline;text-align:center}
 .timing-actions button,#alignment button,#sectionMoves button,#timingNudges button,:is(.suggested-chord,.suggested-run) button {font:600 13px var(--ui)}
-#toolset {margin:10px 0 4px}
+#toolset {margin:0;justify-self:start}
 .tolerance {display:flex;align-items:center;gap:5px;font:12px var(--mono);color:var(--muted)}
 .tolerance input {width:6ch;padding:3px 5px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:4px;font:inherit}
 .tolerance[hidden] {display:none}
