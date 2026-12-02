@@ -471,6 +471,7 @@ async function start(kind) {
     return
   }
   if (s.running) pause();
+  if (rangeGesture) clearSection();
   starting = true;
   try {
     await audio().unlock();
@@ -721,7 +722,7 @@ function updateSectionControls() {
   $('sectionEdit').hidden = s.mode !== 'edit' || !!s.running || (!count && s.tool !== 'range');
   $('sectionMoves').hidden = !count;
   $('sectionInfo').textContent = placingSection ? 'Click a grid line for the first selected note.' :
-      s.tool === 'range' ? 'Drag across the timeline or note grid.' : count + (count === 1 ? ' note selected' : ' notes selected');
+      s.tool === 'range' ? 'Drag to select. Hold near a grid edge to scroll.' : count + (count === 1 ? ' note selected' : ' notes selected');
 }
 function moveSection(options) {
   if (s.running || s.mode !== 'edit' || !s.sectionIds.size) return;
@@ -739,13 +740,16 @@ $('placeSection').onclick = () => { placingSection = !placingSection; updateSect
 $('clearSection').onclick = () => { clearSection(); refresh(); };
 function rangeTime(event, canvas) {
   const pt = localXY(event, canvas);
-  return clamp(canvas === wave ? pt.x / wave.clientWidth * s.duration :
-      geometry(grid, s, s.pos).time(pt.y), 0, s.duration);
+  if (canvas === wave) return clamp(pt.x / wave.clientWidth * s.duration, 0, s.duration);
+  const geo = geometry(grid, s, s.pos);
+  return clamp(geo.time(clamp(pt.y, 0, geo.hit)), 0, s.duration);
 }
-function beginRange(event, canvas) {
-  if (s.tool !== 'range' && !event.shiftKey) return false;
+function beginRange(event, canvas, fromEmptyLane = false) {
+  if (!fromEmptyLane && s.tool !== 'range' && !event.shiftKey) return false;
   const anchor = rangeTime(event, canvas);
-  rangeGesture = {canvas, anchor, pointer:event.pointerId};
+  rangeGesture = {canvas, anchor, pointer:event.pointerId, startY:event.clientY,
+                  clientY:event.clientY, moved:false, fromEmptyLane, origin:s.pos,
+                  lastFrame:performance.now(), direction:0, edgeSeconds:0};
   s.sectionRange = [anchor,anchor];
   s.sectionIds.clear();
   placingSection = false;
@@ -754,12 +758,48 @@ function beginRange(event, canvas) {
   dirty = true;
   return true;
 }
-function extendRange(event, canvas, finish = false) {
-  if (rangeGesture?.canvas !== canvas || rangeGesture.pointer !== event.pointerId) return false;
-  const time = rangeTime(event, canvas), anchor = rangeGesture.anchor;
+function setRangeEnd(time) {
+  const anchor = rangeGesture.anchor;
   s.sectionRange = [Math.min(time,anchor), Math.max(time,anchor)];
   dirty = true;
+}
+function scrollSelectingGrid(frameTime) {
+  const gesture = rangeGesture;
+  if (gesture?.canvas !== grid || !gesture.moved) return;
+  const dt = clamp((frameTime - gesture.lastFrame) / 1000, 0, .05);
+  gesture.lastFrame = frameTime;
+  const geo = geometry(grid, s, s.pos), y = gesture.clientY - grid.getBoundingClientRect().top;
+  const band = Math.min(64, geo.hit * .15);
+  if (band <= 0) return;
+  // Downscroll: the top reveals later notes, the judgement line reveals earlier ones.
+  const depth = clamp((band-y)/band, 0, 1) - clamp((y-geo.hit+band)/band, 0, 1);
+  const direction = Math.sign(depth);
+  if (gesture.direction !== direction) {
+    gesture.edgeSeconds = 0;
+    gesture.direction = direction;
+  }
+  if (!direction) return;
+  gesture.edgeSeconds += dt;
+  const screensPerSecond = .55 + 1.5 * Math.min(gesture.edgeSeconds, 3);
+  const distance = geo.hit * depth * screensPerSecond * dt;
+  const next = clamp(geo.time(geo.hit-distance), 0, s.duration);
+  if (next === s.pos) return;
+  s.pos = next;
+  const updated = geometry(grid, s, next);
+  setRangeEnd(clamp(updated.time(clamp(y, 0, updated.hit)), 0, s.duration));
+}
+function extendRange(event, canvas, finish = false) {
+  if (rangeGesture?.canvas !== canvas || rangeGesture.pointer !== event.pointerId) return false;
+  const gesture = rangeGesture;
+  gesture.clientY = event.clientY;
+  if (Math.abs(event.clientY-gesture.startY) >= 3) gesture.moved = true;
+  if (gesture.fromEmptyLane && !gesture.moved) {
+    if (finish) { clearSection(); updateSectionControls(); dirty = true; }
+    return true;
+  }
+  setRangeEnd(rangeTime(event, canvas));
   if (finish) {
+    if (gesture.origin !== s.pos) schedule();
     const [a,b] = s.sectionRange;
     s.sectionIds = new Set(s.p.notes.filter(n => n.t >= a && n.t <= b).map(n => n.id));
     rangeGesture = null;
@@ -833,6 +873,7 @@ function scheduleBacking() {
 let lastTransportUpdate = -Infinity;
 function loop(frameTime) {
   if (library?.visible) return;
+  if (!s.running && !dialog.open) scrollSelectingGrid(frameTime);
   const transport = chartClock();
   const chart = s.running === 'record' ? sound.musicPosition(transport) : transport;
   let t = clamp(chart, 0, s.duration);
@@ -913,8 +954,7 @@ grid.onpointerdown = e => {
     return
   }
   if (s.tool === 'select' && !at) {
-    s.selected = null;
-    dirty = true;
+    beginRange(e,grid,true);
     return
   }
   if (s.tool === 'draw' && at) {
@@ -986,6 +1026,9 @@ grid.onpointercancel = () => {
   s.ghost = null;
   dirty = true
 };
+grid.onlostpointercapture = e => {
+  if (rangeGesture?.canvas === grid && rangeGesture.pointer === e.pointerId) grid.onpointercancel();
+};
 grid.onwheel = e => {
   if (s.mode !== 'edit' || s.running || dialog.open) return;
   e.preventDefault();
@@ -1015,6 +1058,7 @@ wave.onkeydown = e => {
   }
 };
 function modal(title, html) {
+  if (rangeGesture) { clearSection(); refresh(); }
   stopSongPreview();
   pause();
   $('dialogTitle').textContent = title;
@@ -1843,6 +1887,7 @@ window.addEventListener('keyup', e => {
   if (l >= 0 && s.pressed.has(l)) release(l, e.timeStamp)
 });
 function blur() {
+  if (rangeGesture) { clearSection(); refresh(); }
   keyboardDown.clear();
   stopSongPreview();
   if (s.running === 'practice') openPauseMenu();

@@ -621,6 +621,46 @@ import UniformTypeIdentifiers
                 """,args:["shift":shift])
         }
         _ = try await evaluate("""
+            const grid=document.querySelector('#grid');
+            const rect=grid.getBoundingClientRect(), x=rect.left+rect.width/2-6;
+            const hit=rect.height-65.5;
+            document.querySelector('#rewind').click();
+            grid.setPointerCapture=()=>{};
+            window.rangeEvent=(type,y,shiftKey=false)=>grid.dispatchEvent(new PointerEvent(type,{pointerId:73,
+                bubbles:true,button:0,clientX:x,clientY:rect.top+y,shiftKey}));
+            window.rangeMid=hit/2;window.rangeBottom=rect.height+15;
+            window.cursorMs=()=>{
+                const [m,s]=document.querySelector('#preciseTime').textContent.split(':');
+                return (Number(m)*60+Number(s))*1000;
+            };
+            rangeEvent('pointerdown',rangeMid);rangeEvent('pointermove',-5);
+            const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+            await sleep(450);const early=cursorMs();await sleep(450);const later=cursorMs();
+            if(early<=0 || later-early < early*1.12)throw Error('Upward drag did not accelerate: '+[early,later]);
+            return true;
+            """)
+        try await waitFor("cursorMs()>8100")
+        _ = try await evaluate("""
+            const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+            rangeEvent('pointermove',rangeMid);
+            await sleep(100);const stopped=cursorMs();await sleep(140);
+            if(cursorMs()!==stopped)throw Error('Selection continued scrolling in the middle');
+            rangeEvent('pointerup',rangeMid);
+            if(document.querySelector('#sectionInfo').textContent!=='3 notes selected')throw Error('Upward drag missed offscreen notes');
+            rangeEvent('pointerdown',rangeMid,true);rangeEvent('pointermove',rangeBottom,true);
+            return true;
+            """)
+        try await waitFor("cursorMs()<1800")
+        _ = try await evaluate("""
+            rangeEvent('pointerup',rangeBottom,true);
+            if(document.querySelector('#sectionInfo').textContent!=='3 notes selected')throw Error('Downward drag missed offscreen notes');
+            await new Promise(r=>setTimeout(r,80));const stopped=cursorMs();
+            await new Promise(r=>setTimeout(r,140));
+            if(cursorMs()!==stopped)throw Error('Selection continued scrolling after release');
+            delete document.querySelector('#grid').setPointerCapture;
+            document.querySelector('#clearSection').click();return true;
+            """)
+        _ = try await evaluate("""
             const wave=document.querySelector('#wave'), rect=wave.getBoundingClientRect();
             // Synthetic pointer events have no live OS pointer to capture.
             wave.setPointerCapture=()=>{};

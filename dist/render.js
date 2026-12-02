@@ -171,7 +171,8 @@ export function renderGrid(c, s, t) {
     g.fillRect(x, top, nw, thickness);
     g.fillStyle = '#ffffff63';
     g.fillRect(x + 2, top + 1, nw - 4, 2);
-    if (n.id === s.selected || s.mode === 'edit' && s.sectionIds?.has(n.id)) {
+    const inRange = s.sectionRange && n.t >= s.sectionRange[0] && n.t <= s.sectionRange[1];
+    if (n.id === s.selected || s.mode === 'edit' && (s.sectionIds?.size ? s.sectionIds.has(n.id) : inRange)) {
       g.strokeStyle = '#fff';
       g.lineWidth = 1.5;
       g.strokeRect(x - 2, tail - 8, nw + 4, head - tail + 15)
