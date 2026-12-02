@@ -920,7 +920,7 @@ import UniformTypeIdentifiers
             grid.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,clientX:box.left+g.left+2.5*g.col,clientY:box.top+g.y(500)}));
             document.querySelector('#noteStart').value='514';document.querySelector('#applyNote').click();
             toggle.click();
-            const tolerance=document.querySelector('#tolerance');
+            const tolerance=document.querySelector('#alignmentTolerance');
             const setTolerance=v=>{tolerance.value=v;tolerance.dispatchEvent(new Event('input'))};
             if(!tolerance.getBoundingClientRect().width)throw Error('Tolerance is hidden');
             setTolerance(5);if(list.children.length)throw Error('Tolerance is not applied');
@@ -1021,6 +1021,19 @@ import UniformTypeIdentifiers
             grid.dispatchEvent(new MouseEvent('dblclick',event(1,500)));
             get('noteStart').value='517';get('applyNote').click();
             get('suggestSpacing').click();
+            get('suggestAlign').click();
+            const align=get('alignmentTolerance'), spacing=get('spacingTolerance');
+            const set=(input,v)=>{input.value=v;input.dispatchEvent(new Event('input'))};
+            for(const [input,toggle] of [[align,get('suggestAlign')],[spacing,get('suggestSpacing')]]) {
+                const a=input.getBoundingClientRect(), b=toggle.getBoundingClientRect();
+                if(!a.width || Math.abs((a.top+a.bottom-b.top-b.bottom)/2)>2)
+                    throw Error('Tolerance field is missing from its switch row');
+            }
+            set(align,4);set(spacing,16);
+            if(get('spacingList').children.length || align.value!=='4')throw Error('Spacing exceeded its independent gap limit');
+            set(spacing,17);get('suggestAlign').click();
+            if(!align.parentElement.hidden || spacing.parentElement.hidden || spacing.value!=='17')
+                throw Error('Disabling alignment affected the spacing field');
             const row=get('spacingList').querySelector('.suggested-run');
             if(!row?.textContent.includes('1/2 beat'))throw Error('Missing eighth-note spacing suggestion');
             const read=async()=>{await window.tap4kSaveBeforeQuit();return (await restore()).chart.p.notes.map(n=>n.t).join(',')};

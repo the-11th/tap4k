@@ -115,7 +115,13 @@ dialog:has(.crop-editor) {width:min(860px,calc(100vw - 32px))}
 #alignHint {width:100%;color:var(--muted);font:12px/1.5 var(--ui)}
 #alignment {margin-top:8px}
 #overwriteControl {gap:5px;cursor:pointer;white-space:nowrap;font-size:12px}
-.suggestion-switch {margin-top:12px}
+.inspectBody {container-type:inline-size}
+.suggestion-switch {margin-top:12px;gap:6px}
+.suggestion-switch>label:first-child {margin-right:auto}
+.suggestion-switch .tolerance,.suggestion-switch .switch {flex:none}
+@container (max-width:260px) {
+  .suggestion-switch:has(.tolerance:not([hidden]))>label:first-child span {display:none}
+}
 :is(#suggestionList,#spacingList) {max-height:140px;overflow:auto;margin-top:5px;font:12px var(--ui);color:var(--muted)}
 :is(.suggested-chord,.suggested-run) {display:flex;align-items:center;justify-content:space-between;gap:6px}
 :is(.suggested-chord,.suggested-run) button {padding:4px 0;font:inherit;text-align:left}

@@ -36,6 +36,7 @@ const defaults = {
   suggestAlign: false,
   suggestSpacing: false,
   alignmentTolerance: 20,
+  spacingTolerance: 20,
   overwrite: false,
   div: 4,
   speed: 1,
@@ -57,6 +58,7 @@ let prefs = {...defaults};
 try {
   const saved = JSON.parse(localStorage.getItem(preferenceKey) || '{}');
   Object.assign(prefs, saved, {universalOffset: savedOffset(saved)});
+  prefs.spacingTolerance = saved.spacingTolerance ?? saved.alignmentTolerance ?? defaults.spacingTolerance;
   if (!saved.hitsoundKitVersion && saved.kit === 'Porcelain') prefs.kit = 'WhiteCat';
   delete prefs.calibration;
 } catch {
@@ -916,16 +918,18 @@ function updateAlignmentSuggestions() {
   const available = s.mode === 'edit' && !s.running && !library?.visible;
   const direct = available && s.tool === 'select' && !sectionAction;
   const chords = $('suggestionList'), runs = $('spacingList');
-  for (const [key,list] of [['suggestAlign',chords],['suggestSpacing',runs]]) {
+  for (const [key,list,setting] of [['suggestAlign',chords,'alignmentTolerance'],
+                                     ['suggestSpacing',runs,'spacingTolerance']]) {
     $(key).setAttribute('aria-checked',prefs[key]);
     $(key).classList.toggle('on',prefs[key]);
     list.hidden = !available || !prefs[key];
+    const input = $(setting);
+    input.parentElement.hidden = list.hidden;
+    if (document.activeElement !== input) input.value = prefs[setting];
   }
   s.suggestedAnchors = direct && prefs.suggestAlign ? suggestedGroups : null;
   s.spacingAnchors = direct && prefs.suggestSpacing ? spacedGroups : null;
   clearProposal();
-  $('toleranceControl').hidden = chords.hidden && runs.hidden;
-  if (document.activeElement !== $('tolerance')) $('tolerance').value = prefs.alignmentTolerance;
   if (chords.hidden && runs.hidden) return;
   const index = chartIndex(s.p);
   if (index === suggestionIndex) return;
@@ -946,7 +950,7 @@ function updateAlignmentSuggestions() {
     if (!rows.length) chords.textContent = 'No nearby notes.';
   }
   if (!runs.hidden) {
-    const rows = spacingSuggestions(s.p,s.duration,prefs.alignmentTolerance).map(run => {
+    const rows = spacingSuggestions(s.p,s.duration,prefs.spacingTolerance).map(run => {
       run.spacing = true;
       for (const note of run.moves) spacedGroups.set(note.id,run);
       return suggestionRow(run,fmt(run.time,true)+' · '+run.label+' · '+run.moves.length+' notes','Space evenly');
@@ -955,14 +959,16 @@ function updateAlignmentSuggestions() {
     if (!rows.length) runs.textContent = 'No uneven runs.';
   }
 }
-$('tolerance').oninput = e => {
-  const input = e.currentTarget;
-  if (!input.value || !input.validity.valid) return;
-  prefs.alignmentTolerance = input.valueAsNumber;
-  suggestionIndex = null;
-  pref();
-};
-$('tolerance').onblur = () => { $('tolerance').value = prefs.alignmentTolerance; };
+for (const setting of ['alignmentTolerance','spacingTolerance']) {
+  const input = $(setting);
+  input.oninput = () => {
+    if (!input.value || !input.validity.valid) return;
+    prefs[setting] = input.valueAsNumber;
+    suggestionIndex = null;
+    pref();
+  };
+  input.onblur = () => { input.value = prefs[setting]; };
+}
 for (const key of ['suggestAlign','suggestSpacing']) $(key).onclick = () => {
   prefs[key] = !prefs[key];
   suggestionIndex = null;

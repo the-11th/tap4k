@@ -74,7 +74,7 @@ Use **Timing → Test BPM** to hear the song with a metronome from the cursor. A
 In **Edit mode**, use the pencil beside a song title to rename the selected beatmap, or the pencil on its artwork to replace or reframe the cover. Both controls are available in song selection and in the beatmap editor. Changes stay with that difficulty and are included in its beatmap package.
 
 
-Enable **Spacing suggestions** in the Timing panel to find blue runs of three or more successive note positions. The suggestion shows the inferred beat interval, or a spacing in milliseconds for a free rhythm. Hover over a blue note or a suggestion row to see the proposed positions. Click a blue note or **Space evenly** to apply the run. The same hover preview works for gold alignment suggestions. Each edit takes one undo.
+Enable **Spacing suggestions** in the Timing panel to find blue runs of three or more successive note positions. Each suggestion switch has its own tolerance in milliseconds. For spacing, every gap between successive note starts must fall within that tolerance of the proposed interval. A pair, triple or quad at one timestamp counts as one row. The suggestion shows the inferred beat interval, or a spacing in milliseconds for a free rhythm. Hover over a blue note or a suggestion row to see the proposed positions. Click a blue note or **Space evenly** to apply the run. The same hover preview works for gold alignment suggestions. Each edit takes one undo.
 
 The left rail shows the active time signature and playback rate. Tempo analysis checks for repeating accents in 3/4, 4/4, 5/4 and 7/4. If the accents are ambiguous, detection keeps the existing meter, or uses 4/4 for a new map. The time signature can be edited in **Timing points**.
 

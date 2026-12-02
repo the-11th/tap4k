@@ -42,7 +42,7 @@ test('an unmetered run keeps its first note and evenly redistributes the remaini
 });
 
 test('a dotted run retains its offbeat entry and stops before a rest', () => {
-  const [r]=suggest(chart([238,591,985,1343,8200]));
+  const [r]=suggest(chart([238,594,985,1343,8200]));
   assert.equal(r.label,'3/4 beat');
   assert.deepEqual(r.moves.map(n=>n.t),[225,600,975,1350]);
 });
@@ -51,4 +51,24 @@ test('the tolerance controls how much playing variance a run can contain', () =>
   assert.deepEqual(spacingSuggestions(p,4000,2),[]);
   const [r]=spacingSuggestions(p,4000,20);
   assert.deepEqual(r.moves.map(n=>n.t),[600,725,850]);
+});
+
+test('each consecutive row gap must fit the inclusive tolerance, regardless of chord size', () => {
+  const p=chart([]);
+  // Intervals of 115 and 135 ms straddle the 125 ms sixteenth-note grid.
+  for (const [t,count] of [[100,2],[215,3],[350,4]]) {
+    for(let lane=0;lane<count;lane++) p.notes.push({id:t+'-'+lane,t,lane});
+  }
+  assert.deepEqual(spacingSuggestions(p,4000,9),[]);
+  const [r]=spacingSuggestions(p,4000,10);
+  assert.equal(r.step,125);
+  assert.deepEqual(r.moves.map(n=>n.t),[100,100,225,225,225,350,350,350,350]);
+});
+
+test('consistent interval errors may accumulate beyond the per-gap tolerance', () => {
+  const times=[100,235,370,505,640,755,870,985,1100];
+  const [r]=spacingSuggestions(chart(times),4000,10);
+  assert.equal(r.step,125);
+  assert.equal(r.moves.length,times.length);
+  assert.ok(r.moves.every((n,i)=>!i || n.t-r.moves[i-1].t===125));
 });
