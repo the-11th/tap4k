@@ -68,6 +68,13 @@ import UniformTypeIdentifiers
                 if (document.body.classList.contains('mapping')) {
                     const left = rect('.track').left, right = rect('#editorControls').right;
                     near(left, innerWidth - right, 'editor side insets');
+                    const dockButtons=[...document.querySelectorAll('#gameDock button')].filter(b=>b.getClientRects().length);
+                    if (dockButtons.length) {
+                        for (const button of dockButtons)
+                            near(button.getBoundingClientRect().top, dockButtons[0].getBoundingClientRect().top, 'editor dock row');
+                        if (dockButtons.at(-1).getBoundingClientRect().right >= keys.left)
+                            throw Error('Editor dock overlaps the receptors');
+                    }
                 }
             }
             const dialog = document.querySelector('dialog[open]');
@@ -164,7 +171,10 @@ import UniformTypeIdentifiers
         player = TestWindow(resources: root, store: store)
         let benchmark = ProcessInfo.processInfo.environment["TAP4K_TEST_FPS"] == "1"
         let testFullScreen = ProcessInfo.processInfo.environment["TAP4K_TEST_FULLSCREEN"] == "1"
-        if benchmark && !testFullScreen, let screen = player.window.screen {
+        if ProcessInfo.processInfo.environment["TAP4K_TEST_MIN_WINDOW"] == "1" {
+            let minimum = player.window.minSize
+            player.window.setContentSize(player.window.contentRect(forFrameRect: NSRect(origin: .zero, size: minimum)).size)
+        } else if benchmark && !testFullScreen, let screen = player.window.screen {
             player.window.setContentSize(screen.visibleFrame.size)
         }
         if !benchmark && ProcessInfo.processInfo.environment["TAP4K_TEST_BACKGROUND"] == "1" {
@@ -234,9 +244,10 @@ import UniformTypeIdentifiers
         try await waitFor("document.body.classList.contains('selecting') && document.querySelectorAll('.song-row').length===3")
         assert(player.window.toolbar == nil)
         try await snapshot("song-select")
-        for selector in ["#dockSettings", "[data-section='gameplay']", "[data-section='audio']", "#calibrate"] {
+        for (selector, screen) in [("#dockSettings","settings"), ("[data-section='gameplay']","gameplay-settings"),
+                                   ("[data-section='audio']","audio-settings"), ("#calibrate","calibration")] {
             _ = try await evaluate("document.querySelector(selector).click();return true", args: ["selector":selector])
-            try await checkSceneBounds()
+            try await snapshot(screen)
         }
         _ = try await evaluate("document.querySelector('#closeDialog').click();return true")
         _ = try await evaluate("""
@@ -349,7 +360,23 @@ import UniformTypeIdentifiers
             document.querySelector('#songPlay').click();return true;
             """)
         try await waitFor("document.body.classList.contains('playing')")
-        try await checkSceneBounds()
+        _ = try await evaluate("""
+            const {setSongTitle}=await import('./song-title.js');
+            const title=document.querySelector('#trackTitle'), original=title.textContent;
+            const left=document.querySelector('#artist').getBoundingClientRect().left;
+            const right=document.querySelector('.trackinfo').getBoundingClientRect().right;
+            try {
+                for(const sample of [original, 'Reflections on the Far Side of the Midnight Sea', 'Midnight'.repeat(12)]) {
+                    setSongTitle(title,sample);
+                    const range=document.createRange();range.selectNodeContents(title);
+                    const lines=[...range.getClientRects()];
+                    if(!lines.length || lines.some(line=>Math.abs(line.left-left)>2 || line.right>right+1))
+                        throw Error('Gameplay title has a leading gap or extends beyond the song details');
+                }
+            } finally {setSongTitle(title,original)}
+            return true;
+            """)
+        try await snapshot("gameplay")
         _ = try await evaluate("""
             const {StudioAudio}=await import('./audio.js');
             const {demoProject}=await import('./core.js');
@@ -563,6 +590,19 @@ import UniformTypeIdentifiers
         try await waitFor("document.querySelector('#preciseTime').textContent >= '00:01.000' && document.body.classList.contains('playing')")
         _ = try await evaluate("window.dispatchEvent(new KeyboardEvent('keydown',{code:'Escape',bubbles:true}));return true")
         try await waitFor("document.querySelector('#pauseScreen').open && !document.body.classList.contains('playing')")
+        _ = try await evaluate("""
+            if(getComputedStyle(document.querySelector('.judgement')).visibility!=='hidden')
+                throw Error('Gameplay judgement shows through the pause controls');
+            const title=document.querySelector('#pauseSong'), original=title.textContent;
+            try {
+                title.textContent='Midnight'.repeat(12);
+                const range=document.createRange();range.selectNodeContents(title);
+                const panel=document.querySelector('.pause-panel').getBoundingClientRect();
+                if([...range.getClientRects()].some(line=>line.left<panel.left-1 || line.right>panel.right+1))
+                    throw Error('Long song title extends outside the pause menu');
+            } finally {title.textContent=original}
+            return true;
+            """)
         try await snapshot("pause-screen")
         _ = try await evaluate("""
             const time=document.querySelector('#preciseTime').textContent, score=document.querySelector('#hudScore').textContent;
@@ -592,7 +632,7 @@ import UniformTypeIdentifiers
             return true;
             """)
         try await waitFor("document.querySelector('#resultSongs') && document.querySelector('#dialog').open")
-        try await checkSceneBounds()
+        try await snapshot("results")
         _ = try await evaluate("if(document.querySelector('#finalGrade').textContent!=='D') throw Error('Incorrect final grade');window.expectedScore=document.querySelector('#hudScore').textContent;document.querySelector('#resultSongs').click();return true")
         try await waitFor("document.body.classList.contains('selecting')")
         try await waitFor("!document.querySelector('#songScores').disabled")
