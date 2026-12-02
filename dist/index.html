@@ -62,7 +62,7 @@
       </div>
       <div class="stage"><canvas id="grid" tabindex="0" aria-label="Four-key playfield"></canvas>
         <div id="hud" class="hud" hidden><strong id="hudScore">0000000</strong><span id="hudAccuracy">100.00%</span></div>
-        <div class="judgement"><div id="feedback"></div><div id="combo"></div><small id="hitError"></small></div>
+        <div class="judgement"><div id="feedback"></div><div id="combo"></div></div>
         <div class="keyrow" id="keyrow"></div>
       </div>
       <div id="errorMeter" class="error-meter" hidden>
@@ -89,6 +89,7 @@
       <section class="panel inspector">
         <div class="panelhead"><h2>Timing</h2><button id="timingMore" class="textIcon" title="Edit timing points" aria-label="Edit timing points"><i data-i="sliders"></i></button></div>
         <div class="inspectBody">
+          <div class="timing-actions"><button id="editorImportAudio" type="button"><i data-i="audio"></i>Import MP3</button><button id="editorDetect" type="button">Detect BPM</button></div>
           <div class="pair"><label>Tempo<div class="numberbox"><input id="bpm" type="number" step=".01" min="15" max="999" value="128"><small>BPM</small></div></label>
             <label>Beatmap offset<div class="numberbox"><input id="offset" type="number" step="1" value="0"><small>ms</small></div></label></div>
           <div class="fieldHeading">Timing points</div><div id="pointNav" aria-label="Seek to timing point"></div>
@@ -112,6 +113,6 @@
   <button id="dockSettings" title="Settings (⌘,)" aria-label="Settings"><i data-i="mix"></i></button>
 </nav>
 <dialog id="dialog" aria-labelledby="dialogTitle"><div class="dialoghead"><h2 id="dialogTitle"></h2><button class="iconBtn" id="closeDialog" aria-label="Close dialog"><i data-i="close"></i></button></div><div id="dialogBody"></div></dialog>
-<div id="toast" role="status"></div><input hidden multiple id="fileInput" type="file" accept=".mp3,.wav,.ogg,.m4a,.osu,.osz,audio/*">
+<input hidden id="audioInput" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a"><div id="toast" role="status"></div><input hidden multiple id="fileInput" type="file" accept=".mp3,.wav,.ogg,.m4a,.osu,.osz,audio/*">
 <script src="./lib/jszip.min.js"></script><script type="module" src="./app.js"></script>
 </body></html>

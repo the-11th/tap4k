@@ -59,7 +59,7 @@ export function geometry(c, s, t) {
   const w = c.clientWidth, h = c.clientHeight,
         playing = s.mode === 'practice',
         baseWidth = s.desktop && playing ? Math.min(420, h*.55, w*.38) : Math.min(430,w*(w<470?.72:.56)),
-        width = Math.round(baseWidth / 4) * 4 * (playing ? .8 : 1),
+        width = Math.round(baseWidth / 4) * 4 * (playing ? .64 : 1),
         left = Math.floor((w - width) / 2), hit = h - 47 - (playing ? (s.desktop ? 18.5 : 17.5) : 0),
         rate = s.mode === 'practice' ? (s.prefs.rate || 1) : 1,
         scale = Math.max(1, h - 55) / (s.mode === 'practice' ? 1350 : 3300) * s.prefs.speed / rate,

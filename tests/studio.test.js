@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {analyze} from '../dist/analysis.js';
-import {snap, collision, recorded, parseOsu, serialize, grade, demoProject} from '../dist/core.js';
+import {snap, collision, recorded, parseOsu, serialize, grade, maniaRank, demoProject} from '../dist/core.js';
 const points = [{t: 137, beat: 500, meter: 4}, {t: 2137, beat: 400, meter: 3}];
 test('adaptive and fixed snap across tempo sections', () => {
   assert.equal(snap(390, points, 'smart'), 387);
@@ -133,4 +133,12 @@ test('finds a tempo switch in a short two-section clip', () => {
   const {points, starts} = tempoFixture([[120, 12], [160, 16]]);
   assert.equal(points.length, 2, JSON.stringify(points));
   assert.ok(Math.abs(points[1].t - starts[1]) < 40);
+});
+
+test('classic mania ranks use strict cutoffs and full accuracy precision', () => {
+  for (const [accuracy, rank] of [[100,'SS'],[99.99999,'S'],[95.00001,'S'],[95,'A'],
+      [90.00001,'A'],[90,'B'],[80.00001,'B'],[80,'C'],[70.00001,'C'],[70,'D'],
+      [0,'D'],[null,'—']]) {
+    assert.equal(maniaRank(accuracy),rank);
+  }
 });

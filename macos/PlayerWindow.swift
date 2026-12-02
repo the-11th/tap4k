@@ -106,7 +106,8 @@ class PlayerWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDele
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = parameters.allowsMultipleSelection
         panel.canChooseDirectories = false
-        panel.allowedContentTypes = [.audio] + ["osu", "osz", "ogg"].compactMap { UTType(filenameExtension: $0) }
+        let extensions = parameters.allowsMultipleSelection ? ["osu", "osz", "ogg"] : ["ogg"]
+        panel.allowedContentTypes = [.audio] + extensions.compactMap { UTType(filenameExtension: $0) }
         panel.beginSheetModal(for: window) { response in completionHandler(response == .OK ? panel.urls : nil) }
     }
 

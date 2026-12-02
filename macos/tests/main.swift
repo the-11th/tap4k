@@ -5,6 +5,10 @@ import WebKit
 // Drive the production WKDownload path, substituting only the user's save-panel choice.
 @MainActor final class TestWindow: PlayerWindow {
     let exported = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".osz")
+    override func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                          initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        completionHandler([Bundle.main.resourceURL!.appendingPathComponent("Offline check.mp3")])
+    }
     override func chooseExportDestination(filename: String, completion: @escaping (URL?) -> Void) {
         completion(filename.hasSuffix(".osz") ? exported : nil)
     }
@@ -161,6 +165,8 @@ import WebKit
                 const x=[...ticks.children].map(t=>Number(t.getAttribute('x1')));
                 if(x.length!==5 || x[0]>=120 || x[1]<=120 || x[2]!==120 || x[3]!==120 || x[4]<=x[1])
                     throw Error('Unexpected early, late, exact, or hold timing marks: '+x);
+                if(document.querySelector('#hitError') || !document.querySelector('#feedback').textContent)
+                    throw Error('Per-hit feedback must show the judgement without a timing label');
                 if(!document.querySelector('#errorSummary').textContent.includes('average 10 ms'))
                     throw Error('Recent hit error average is incorrect');
             } finally {StudioAudio.prototype.now=original}
@@ -184,16 +190,22 @@ import WebKit
             let blocked = false;
             try { await fetch('https://offline.invalid/'); } catch { blocked=true; }
             if (!blocked) throw Error('External request was allowed');
-            const bytes=await (await fetch('./assets/violet-horizon.mp3')).blob();
-            const dt=new DataTransfer();dt.items.add(new File([bytes],'Offline check.mp3',{type:'audio/mpeg'}));
-            const input=document.querySelector('#fileInput');input.files=dt.files;input.dispatchEvent(new Event('change'));
-            return true;
+            document.querySelector('#songEdit').click();return true;
             """)
+        try await waitFor("document.body.classList.contains('mapping') && !document.body.classList.contains('selecting')")
+        _ = try await evaluate("document.querySelector('#editorImportAudio').click();return true")
         try await waitFor("document.querySelector('#trackTitle').textContent === 'Offline check'")
         _ = try await evaluate("""
             if (Math.abs(Number(document.querySelector('#bpm').value)-128)>.5) throw Error('Tempo detection failed');
-            document.querySelector('#record').click(); return true;
+            const points=[...document.querySelectorAll('#pointNav .timingJump')];
+            if(points.length!==2 || Math.abs(parseFloat(points[1].querySelector('span').textContent)-160)>.5)
+                throw Error('Imported MP3 is missing its 160 BPM section: '+points.map(p=>p.textContent));
+            points[1].click();
+            if(Math.abs(Number(document.querySelector('#offset').value)-11430)>180) throw Error('Tempo change is off-grid');
+            document.querySelector('#editorDetect').click();return true;
             """)
+        try await waitFor("document.querySelectorAll('.tempoResult').length===2")
+        _ = try await evaluate("document.querySelector('#applyTiming').click();document.querySelector('#rewind').click();document.querySelector('#record').click();return true")
         try await waitFor("document.querySelector('#record').classList.contains('active')")
         _ = try await evaluate("""
             const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -273,7 +285,7 @@ import WebKit
                 throw Error('WhiteCat hitnormal sample did not decode');
             const keys=document.querySelector('#keyrow').getBoundingClientRect();
             const grid=document.querySelector('#grid');
-            const expected=.8*4*Math.round(Math.min(420,grid.clientHeight*.55,grid.clientWidth*.38)/4);
+            const expected=.64*4*Math.round(Math.min(420,grid.clientHeight*.55,grid.clientWidth*.38)/4);
             if(Math.abs(keys.width-expected)>.1 || keys.height!==55.5) throw Error('Gameplay receptor size changed');
             const previous=StudioAudio.prototype.now;
             try {
@@ -283,13 +295,13 @@ import WebKit
             return true;
             """)
         try await waitFor("document.querySelector('#resultSongs') && document.querySelector('#dialog').open")
-        _ = try await evaluate("window.expectedScore=document.querySelector('#hudScore').textContent;document.querySelector('#resultSongs').click();return true")
+        _ = try await evaluate("if(document.querySelector('#finalGrade').textContent!=='D') throw Error('Incorrect final grade');window.expectedScore=document.querySelector('#hudScore').textContent;document.querySelector('#resultSongs').click();return true")
         try await waitFor("document.body.classList.contains('selecting')")
         _ = try await evaluate("document.querySelector('#songScores').click();return true")
         try await waitFor("!!document.querySelector('.local-play[open] .resultsGrid')")
         _ = try await evaluate("""
             const row=document.querySelector('.local-play'), points=Number(row.querySelector('summary b').textContent.replace(/[^0-9]/g,''));
-            if (points!==Number(window.expectedScore) || row.querySelectorAll('.resultCell').length!==6 ||
+            if (row.querySelector('.play-grade')?.textContent!=='D' || points!==Number(window.expectedScore) || row.querySelectorAll('.resultCell').length!==6 ||
                 !row.textContent.includes('Max combo')) throw Error('Local score details did not match the completed run');
             return true;
             """)

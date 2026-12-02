@@ -6,7 +6,7 @@ During gameplay, press **Esc** to freeze the song and open the pause menu. **Res
 
 ## Map a song
 
-1. From Song select, choose **Edit**, then **Import → Import audio** and select an MP3. Automatic timing places a timing point at each sustained tempo change. Click a point in **Timing** to seek to it. Use **Edit timing points** to adjust its offset, BPM or beats per bar. **Detect tempo changes** previews a fresh tempo map for an existing song. Applying it supports Undo.
+1. In the editor’s **Timing** panel, choose **Import MP3** to create a beatmap from audio. The song library also offers **Import → Create beatmap from MP3**. Automatic timing places a timing point at each sustained tempo change. Click a point in **Timing** to seek to it. Use **Edit timing points** to adjust its offset, BPM or beats per bar. **Detect BPM** previews a fresh tempo map for an existing song. Applying it supports Undo.
 2. Click the waveform to choose a starting point. Press **Record**, then play **D F J K**. Brief presses make taps. Longer presses make holds. Simultaneous presses across lanes make chords. Record another pass to add layers. Same-lane collisions leave the existing note intact.
 3. Adaptive beat snap considers straight subdivisions from a full beat through a sixteenth of a beat, plus thirds, sixths and twelfths. Turn Adaptive beat snap off to lock recording and drawing to the displayed division. An eighth note is half a quarter-note beat. The 1/3 beat grid gives eighth-note triplets.
 4. Use the pencil to place a tap or drag out a hold. The pointer moves notes between lanes and times, or resizes a hold from its far end. Double-click a note for its exact times and hitsound additions. The eraser, Delete, undo and redo support corrections. Scroll the playfield to inspect another passage.
@@ -50,3 +50,5 @@ The universal binary targets macOS 14 or later on Apple silicon and Intel. With 
 Completed plays are stored locally per beatmap. Select a beatmap to see its highest score, highest accuracy and longest combo beneath the artwork. Click **Personal bests** to browse completed plays from newest to oldest and see each play’s date, difficulty, playback rate, mirror setting, score, accuracy, maximum combo and judgement counts.
 
 The **WhiteCat** hitsound uses the original `normal-hitnormal.wav` from cyperdark’s WhiteCat 1.0 CK skin. The sample matches that skin’s soft and drum hitnormal files. [Archived skin and credits](https://github.com/praeludiumOrbis/whitecat-skins/tree/b926fa5c5ac818596dea456abf342b9fc2aa43dc). Imported beatmaps retain their own authored hitsounds.
+
+Results and local play history show the classic osu!mania grade from unrounded accuracy. SS requires 100%. S, A, B and C require more than 95%, 90%, 80% and 70% respectively. Lower accuracies earn D. MAX and 300 judgements both earn full accuracy credit. [osu!mania grades](https://osu.ppy.sh/wiki/en/Gameplay/Grade#osu!mania)

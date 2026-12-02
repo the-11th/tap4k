@@ -1,4 +1,4 @@
-import {clamp, id, section, snap, collision, recorded, fmt, grade, hitWindows, addPracticeScore, pointsFor, divisors, demoProject, serialize} from './core.js';
+import {clamp, id, section, snap, collision, recorded, fmt, grade, maniaRank, hitWindows, addPracticeScore, pointsFor, divisors, demoProject, serialize} from './core.js';
 import {loadMediaAssets, sampleNames, waveFile} from './samples.js';
 import {icons} from './icons.js';
 import {HitErrorMeter} from './meter.js';
@@ -321,7 +321,6 @@ function resetScore() {
   meter.reset(hitWindows(s.p.od), s.p.notes.some(n => n.end != null));
   s.playFrom = null;
   $('combo').textContent = '';
-  $('hitError').textContent = '';
   s.judged.clear();
   $('feedback').textContent = '';
   stats()
@@ -349,15 +348,11 @@ function judge(g, error) {
   addPracticeScore(score, g, run.total);
   score.counts[g] = (score.counts[g] || 0) + 1;
   $('feedback').textContent = g;
-  $('hitError').textContent = Number.isFinite(error) && Math.abs(error) > 16 ?
-      Math.round(Math.abs(error)) + ' ms ' + (error < 0 ? 'early' : 'late') :
-      '';
   $('feedback').style.color = {MAX:'#d2f6ff','300':'#adede2','200':'#b1dbab',
                                '100':'#ffe09f','50':'#eebaa2',MISS:'#ff92b2'}[g];
   clearTimeout(feedbackTimer);
   feedbackTimer = setTimeout(() => {
     $('feedback').textContent = '';
-    $('hitError').textContent = ''
   }, 480);
   stats()
 }
@@ -593,7 +588,8 @@ async function showLocalScores() {
                         play.start > 0 && 'From ' + fmt(play.start)].filter(Boolean);
       return '<details class="local-play"' + (i === 0 ? ' open' : '') + '><summary><time>' +
           esc(date) + '</time><b>' + play.score.toLocaleString() + ' pts</b><span>' + accuracy +
-          '</span></summary><p>' + esc(settings.join(' · ')) + ' · Max combo ' + play.maxCombo +
+          '</span><span class="play-grade" aria-label="Grade ' + maniaRank(play.accuracy) + '">' +
+          maniaRank(play.accuracy) + '</span></summary><p>' + esc(settings.join(' · ')) + ' · Max combo ' + play.maxCombo +
           '×</p><div class="resultsGrid">' + judgementRows(play.counts) + '</div></details>';
     }).join('') + '</div>';
     if (plays.length > 1) {
@@ -621,7 +617,6 @@ async function showLocalScores() {
   }
 }
 function showResults() {
-  const accuracy = score.count ? (100 * score.sum / (300 * score.count)).toFixed(2) + '%' : '—';
   const play = {
     id: run.id, songKey: s.p.libraryKey, playedAt: Date.now(), difficulty: s.p.version,
     rate: prefs.rate, mirror: prefs.mirror, start: s.playFrom, score: score.score,
@@ -632,8 +627,9 @@ function showResults() {
   const rows = judgementRows(play.counts);
   modal(
       'Results',
-      '<div class="resultHead"><strong>' + accuracy +
-          '</strong><span>Accuracy</span></div><div class="row"><span>' + score.score +
+      '<div class="result-top"><div class="resultHead result-rank"><strong id="finalGrade">' + maniaRank(play.accuracy) +
+          '</strong><span>Grade</span></div><div class="resultHead"><strong>' + (play.accuracy == null ? '—' : play.accuracy.toFixed(2) + '%') +
+          '</strong><span>Accuracy</span></div></div><div class="row"><span>' + score.score +
           ' points</span><span>' + score.maxCombo +
           ' max combo</span></div><div class="resultsGrid">' + rows +
           '</div><div class="row"><button class="btn bright" id="retry"><i data-i="retry"></i>Retry</button>' +
@@ -1127,6 +1123,46 @@ grid.ondblclick = e => {
     dialog.close()
   };
 };
+async function detectTempo(button) {
+  const original = s.p, fromDialog = dialog.open, label = button.textContent;
+  if (busy || !buffer || s.mode !== 'edit') return;
+  pause();
+  button.disabled = true;
+  button.textContent = 'Detecting…';
+  try {
+    const result = await analyzeBuffer(buffer);
+    if (dialog.open !== fromDialog || !button.isConnected || s.p !== original || s.running ||
+        s.mode !== 'edit' || library?.visible) return;
+    if (!result.points.length) {
+      msg('No clear beat detected. Set timing points manually.');
+      return
+    }
+    const rows =
+        result.points
+            .map(
+                p => '<div class="tempoResult"><time>' + fmt(p.t, true) + '</time><strong>' +
+                    Number((60000 / p.beat).toFixed(2)) + ' BPM</strong></div>')
+            .join('');
+    modal(
+        'Detected timing points',
+        '<div class="tempoResults">' + rows +
+            '</div><p>Apply these tempo changes to the beat grid. Placed notes keep their timestamps.</p><div class="row"><button class="btn" id="backTiming">Back</button><button class="btn bright" id="applyTiming">Apply timing points</button></div>');
+    $('backTiming').onclick = timingModal;
+    $('applyTiming').onclick = () => {
+      const before = snapshot();
+      s.p.points =
+          result.points.map(p => ({...section(p.t, before.points), t: p.t, beat: p.beat}));
+      commit(before);
+      dialog.close();
+    };
+  } catch (e) {
+    msg(e.message || 'Tempo detection failed.')
+  } finally {
+    button.disabled = false;
+    button.textContent = label
+  }
+}
+$('editorDetect').onclick = event => detectTempo(event.currentTarget);
 function timingModal() {
   const list = s.p.points
                    .map(
@@ -1141,42 +1177,7 @@ function timingModal() {
           field('Tempo (BPM)', 'pointTempo', 128, 'number', 'step=".01"') +
           field('Beats per bar', 'meter', 4, 'number', 'min="1" max="32"') +
           '</div><div class="row"><button class="btn" id="addPoint">Add at cursor</button><button class="btn" id="delPoint">Delete</button><button class="btn bright" id="updatePoint">Apply</button></div><button class="btn" id="detectTempo">Detect tempo changes</button>');
-  $('detectTempo').onclick = async () => {
-    const button = $('detectTempo'), original = s.p;
-    button.disabled = true;
-    button.textContent = 'Detecting…';
-    try {
-      const result = await analyzeBuffer(buffer);
-      if (!dialog.open || !button.isConnected || s.p !== original) return;
-      if (!result.points.length) {
-        msg('No clear beat detected. Set timing points manually.');
-        return
-      }
-      const rows =
-          result.points
-              .map(
-                  p => '<div class="tempoResult"><time>' + fmt(p.t, true) + '</time><strong>' +
-                      Number((60000 / p.beat).toFixed(2)) + ' BPM</strong></div>')
-              .join('');
-      modal(
-          'Detected timing points',
-          '<div class="tempoResults">' + rows +
-              '</div><p>Apply these tempo changes to the beat grid. Placed notes keep their timestamps.</p><div class="row"><button class="btn" id="backTiming">Back</button><button class="btn bright" id="applyTiming">Apply timing points</button></div>');
-      $('backTiming').onclick = timingModal;
-      $('applyTiming').onclick = () => {
-        const before = snapshot();
-        s.p.points =
-            result.points.map(p => ({...section(p.t, before.points), t: p.t, beat: p.beat}));
-        commit(before);
-        dialog.close();
-      };
-    } catch (e) {
-      msg(e.message || 'Tempo detection failed.')
-    } finally {
-      button.disabled = false;
-      button.textContent = 'Detect tempo changes'
-    }
-  };
+  $('detectTempo').onclick = event => detectTempo(event.currentTarget);
   const listEl = $('pointList');
   listEl.value = s.p.points.indexOf(section(s.pos, s.p.points));
   const load = () => {
@@ -1259,10 +1260,6 @@ function chooseChart(names) {
 }
 async function doImport(files) {
   if (!files.length || busy || pauseScreen.open || s.running === 'practice') return;
-  if (desktop && s.mode === 'practice' && !Array.from(files).some(f=>/\.os[uz]$/i.test(f.name))) {
-    msg('Choose Edit at Song Select to map an audio file.');
-    return;
-  }
   let returnToSelect = false;
   stopSongPreview();
   pause();
@@ -1274,11 +1271,12 @@ async function doImport(files) {
     const {p, media: m, detect} = await stageImport(files, chooseChart),
                         b = await audio().ctx.decodeAudioData(await m.blob.arrayBuffer());
     $('saveText').textContent = 'Analyzing beats…';
+    if (detect) msg('Detecting BPM and tempo changes…');
     const result = await analyzeBuffer(b);
     if (detect && result.points.length) p.points = result.points;
     await prepareAssets(m, p);
     library?.hide();
-    setProject(p, m, b, result.waveform, 0, desktop ? s.mode : 'edit');
+    setProject(p, m, b, result.waveform, 0, detect || !desktop ? 'edit' : s.mode);
     returnToSelect = desktop && s.mode === 'practice';
     schedule(true);
     msg(detect ? (result.points.length ?
@@ -1300,15 +1298,21 @@ $('importBtn').onclick = () => {
   if (busy || pauseScreen.open || s.running === 'practice') return;
   modal(
       'Import',
-      '<button class="optionButton" id="pickAudio"><i data-i="audio"></i><span>Import audio<small>MP3, WAV or Ogg · Detect tempo changes</small></span></button><button class="optionButton" id="pickMap"><i data-i="lanes"></i><span>Open a beatmap<small>.osz package or .osu chart with its audio file</small></span></button><p>Imported beatmaps are saved in your local library.</p>');
-  $('pickAudio').hidden = desktop && s.mode === 'practice';
-  for (const k of ['pickAudio', 'pickMap'])
-    $(k).onclick = () => {
-      dialog.close();
-      $('fileInput').accept =
-          k === 'pickAudio' ? 'audio/*,.mp3,.wav,.ogg,.m4a' : '.osz,.osu,audio/*';
-      $('fileInput').click()
-    }
+      '<button class="optionButton" id="pickAudio"><i data-i="audio"></i><span>Create beatmap from MP3<small>Open audio in the editor and detect tempo changes</small></span></button><button class="optionButton" id="pickMap"><i data-i="lanes"></i><span>Open a beatmap<small>.osz package or .osu chart with its audio file</small></span></button><p>Imported beatmaps are saved in your local library.</p>');
+  $('pickAudio').onclick = () => { dialog.close(); $('audioInput').click() };
+  $('pickMap').onclick = () => {
+    dialog.close();
+    $('fileInput').accept = '.osz,.osu,audio/*';
+    $('fileInput').click();
+  };
+};
+$('editorImportAudio').onclick = () => {
+  if (!busy && s.mode === 'edit') $('audioInput').click();
+};
+$('audioInput').onchange = event => {
+  const files = [...event.target.files];
+  event.target.value = '';
+  doImport(files);
 };
 $('fileInput').onchange = e => doImport(e.target.files);
 document.addEventListener('dragover', e => {

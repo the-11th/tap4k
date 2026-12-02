@@ -65,6 +65,16 @@ export function grade(error, od = 5) {
   const i = hitWindows(od).slice(0, 5).findIndex(w => Math.abs(error) <= w);
   return i < 0 ? 'MISS' : ['MAX', '300', '200', '100', '50'][i];
 }
+// Classic osu!mania uses strict accuracy cutoffs and gives MAX and 300 equal accuracy weight.
+export function maniaRank(accuracy) {
+  if (!Number.isFinite(accuracy)) return '—';
+  if (accuracy === 100) return 'SS';
+  if (accuracy > 95) return 'S';
+  if (accuracy > 90) return 'A';
+  if (accuracy > 80) return 'B';
+  if (accuracy > 70) return 'C';
+  return 'D';
+}
 const scoreWeights = {
   MAX: [320, 32, 2],
   300: [300, 32, 1],
