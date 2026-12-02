@@ -65,3 +65,6 @@ In **Record**, DFJK note heads and long-note releases use the current universal 
 **Shift-drag the timeline or the note grid** to highlight a section across all four lanes. The section selection tool offers the same gesture without a modifier. Use **−1 beat** or **+1 beat**, or choose **Place on grid** and click the destination grid line for the first selected note. Moves preserve chords and long-note lengths in beats across tempo changes and support Undo.
 
 Use **Timing → Test BPM** to hear the song with a metronome from the cursor. Adjust tempo and beatmap offset while it plays. The downbeat has a distinct click. The adjustments apply to the active timing point and can be undone.
+
+
+In **Edit mode**, use the pencil beside a song title to rename the selected beatmap, or the pencil on its artwork to replace or reframe the cover. Both controls are available in song selection and in the beatmap editor. Changes stay with that difficulty and are included in its beatmap package.

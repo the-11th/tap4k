@@ -40,7 +40,8 @@ export async function loadMediaAssets(media, p, ctx) {
                  .map(l => l.match(/^\s*(?:0|Background)\s*,\s*0\s*,\s*"([^"]+)"/i))
                  .find(Boolean)
                  ?.[1];
-  if (bg && /\.(png|jpe?g|webp)$/i.test(bg)) {
+  if (media.coverFile && media.artwork instanceof Blob) cover = URL.createObjectURL(media.artwork);
+  else if (bg && /\.(png|jpe?g|webp)$/i.test(bg)) {
     const entry = entries.get(normalize(prefix + bg));
     if (entry) cover = URL.createObjectURL(await entry.async('blob'))
   }

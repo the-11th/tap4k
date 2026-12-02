@@ -138,8 +138,8 @@ export function editCoverCrop({modal, image, original, saved, project, onSave, o
         if (!artwork) throw Error('Could not save this crop.');
       }
       if (!root.isConnected || !dialog.open) return;
+      await onSave(artwork, framing);
       cleanup();
-      onSave(artwork, framing);
     } catch {
       if (!root.isConnected || !dialog.open) return;
       byId('cropError').hidden = false;

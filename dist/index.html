@@ -21,8 +21,8 @@
   <img id="selectBackdrop" class="select-backdrop" aria-hidden="true" alt=""><div class="select-wash"></div>
   <div class="select-columns">
     <section id="songHero" aria-label="Selected beatmap">
-      <div class="art-frame"><img id="songArt" alt="Selected beatmap artwork"><span class="key-mode"><i data-i="columns"></i>4K</span></div>
-      <div class="song-credits"><span id="selectArtist"></span><h1 id="selectTitle"></h1><p><b id="selectVersion" title="Base 4K star rating"></b><span id="selectMapper"></span></p></div>
+      <div class="art-frame"><img id="songArt" alt="Selected beatmap artwork"><button id="songCoverEdit" class="art-edit metadata-edit" aria-label="Edit song cover" title="Edit song cover"><i data-i="pencil"></i></button><span class="key-mode"><i data-i="columns"></i>4K</span></div>
+      <div class="song-credits"><span id="selectArtist"></span><div class="editable-title"><h1 id="selectTitle"></h1><button id="songTitleEdit" class="metadata-edit" title="Edit song title" aria-label="Edit song title"><i data-i="pencil"></i></button></div><p><b id="selectVersion" title="Base 4K star rating"></b><span id="selectMapper"></span></p></div>
       <div class="map-stats"><span><i data-i="pulse"></i><b id="selectTempo"></b></span><span><i data-i="clock"></i><b id="selectLength"></b></span><span><i data-i="noteCount"></i><b id="selectNotes"></b></span></div>
       <button id="songScores" type="button" aria-haspopup="dialog" title="View previous plays">
         <span class="best-heading"><strong>Personal bests</strong><span><span id="playCount"></span> <span aria-hidden="true">›</span></span></span>
@@ -39,9 +39,9 @@
 </section>
 <main>
   <section class="track" aria-label="Current beatmap">
-    <img class="cover" id="cover" src="./assets/cover.svg" alt="Beatmap background">
+    <div class="track-art"><img class="cover" id="cover" src="./assets/cover.svg" alt="Beatmap background"><button id="trackCoverEdit" class="art-edit metadata-edit" aria-label="Edit song cover" title="Edit song cover"><i data-i="pencil"></i></button></div>
     <div class="trackinfo"><div class="trackmode" id="pageTitle">4K / Beatmap editor</div>
-      <h1 id="trackTitle">Violet Horizon</h1><div class="artist"><span id="artist">Tap4K</span> <span class="difficulty" id="difficulty"></span></div>
+      <div class="editable-title"><h1 id="trackTitle">Violet Horizon</h1><button id="editorTitleEdit" class="metadata-edit" title="Edit song title" aria-label="Edit song title"><i data-i="pencil"></i></button></div><div class="artist"><span id="artist">Tap4K</span> <span class="difficulty" id="difficulty"></span></div>
     </div>
     <div class="wavewrap"><div class="wavehead"><span>Timeline</span><strong><span id="wTime">00:15</span><em> / </em><span id="wEnd">01:00</span></strong></div>
       <canvas id="wave" aria-label="Song timeline" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="60" aria-valuenow="15"></canvas>

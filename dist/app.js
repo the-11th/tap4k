@@ -2,7 +2,7 @@ import {shiftSection} from './section-edit.js';
 import {clamp, id, section, recordingDivision, snap, collision, recorded, fmt, grade, maniaRank, hitWindows, addPracticeScore, pointsFor, divisors, demoProject, serialize} from './core.js';
 import {loadMediaAssets, sampleNames, waveFile} from './samples.js';
 import {icons} from './icons.js';
-import {coverTitles, coverPath, coverFilename, readCoverImage} from './covers.js';
+import {coverTitles, coverPath, coverFilename, readCoverImage, currentCoverSource} from './covers.js';
 import {decodeCover, editCoverCrop} from './cover-crop.js';
 import {openAudioTrim, cutAudio, trimProject} from './audio-trim.js';
 import {embeddedMp3Cover} from './mp3-cover.js';
@@ -17,7 +17,7 @@ import {maniaStars} from './difficulty.js';
 import {SongSelect} from './library.js';
 import {bundledSongs, songSummary, waveformPeaks} from './songs.js';
 import {restore, persist, listSongs, savePlay, playsForSong} from './storage.js';
-import {stageImport, packageMap, download, safeName} from './io.js';
+import {stageImport, editedCoverName, packageMap, download, safeName} from './io.js';
 const $ = id => document.getElementById(id), grid = $('grid'), wave = $('wave'),
       dialog = $('dialog');
 const meter = new HitErrorMeter($('errorMeter'));
@@ -196,8 +196,8 @@ function refresh() {
   $('hud').hidden = !practice;
   $('errorMeter').hidden = !practice || !prefs.showErrorMeter;
   document.body.classList.toggle('keep-meter-space', prefs.showErrorMeter);
-  $('editorCover').hidden = !media || !!media.archive || !!media.chartPath || bundledSongs.has(s.p.libraryKey);
-  $('editorTrim').hidden = $('editorCover').hidden;
+  $('editorCover').hidden = !media || practice;
+  $('editorTrim').hidden = !media || !!media.archive || !!media.chartPath || bundledSongs.has(s.p.libraryKey);
   updateSectionControls();
   $('toolset').hidden = practice;
   $('record').hidden = practice;
@@ -1425,9 +1425,86 @@ function chooseChart(names) {
     }
   })
 }
-function chooseSongCover() {
-  if (!media || media.archive || media.chartPath || s.mode !== 'edit') return;
-  const project = s.p, target = media;
+function activeDetails() {
+  return {p:s.p, m:media};
+}
+
+async function editSelectedSong(open) {
+  const key = library?.selected;
+  if (busy || !library?.visible || s.mode !== 'edit' || !key) return;
+  if (key === s.p.libraryKey) { open(activeDetails()); return; }
+  busy = true;
+  stopSongPreview();
+  try {
+    const saved = await restore(key);
+    let details;
+    if (saved?.media?.blob) details = {p:saved.chart.p, m:saved.media, chart:saved.chart};
+    else {
+      const track = await readSong(key);
+      details = {p:track.p, m:track.m, needsMedia:true, chart:{version:1, p:track.p, pos:track.pos, mode:'edit', peaks:track.peaks}};
+    }
+    if (library.visible && library.selected === key && s.mode === 'edit') open(details);
+  } catch (error) { msg(error.message || 'Could not open this beatmap.'); }
+  finally { busy = false; }
+}
+function detailsCurrent({p,chart}) {
+  return s.mode === 'edit' && (chart ? library?.visible && library.selected === p.libraryKey : s.p === p);
+}
+async function saveSongDetails(details, changes, mediaChanges, artLabel) {
+  if (!detailsCurrent(details)) return;
+  const content = $('dialogBody').firstElementChild;
+  const {p,m,chart} = details, key = p.libraryKey;
+  const title = changes.title ?? p.title, artwork = mediaChanges?.artwork;
+  if (chart) {
+    const song = library.entries.find(entry => entry.key === key);
+    const next = {...p,...changes}, nextMedia = {...m,...mediaChanges};
+    const summary = songSummary(key,next,song.duration,nextMedia.artwork || bundledSongs.get(key)?.artwork);
+    await persist({...chart,p:next}, mediaChanges || details.needsMedia ? nextMedia : undefined,summary,false);
+  } else {
+    Object.assign(p,changes);
+    if (mediaChanges) {
+      Object.assign(m,mediaChanges);
+      if (assets.cover) URL.revokeObjectURL(assets.cover);
+      assets.cover = URL.createObjectURL(artwork);
+      $('cover').src = assets.cover;
+      $('cover').alt = artLabel;
+    }
+    refresh();
+    schedule(Boolean(mediaChanges));
+    await saveCurrentSong();
+  }
+  if (library?.visible) library.updateDetails(key,title,artwork);
+  if (content.isConnected && dialog.open) dialog.close();
+}
+
+function titleChanges(p,title) {
+  const metadata = p.sections?.Metadata;
+  if (!metadata?.some(line => /^TitleUnicode\s*:/.test(line))) return {title};
+  return {title,sections:{...p.sections,Metadata:metadata.map(line =>
+      /^TitleUnicode\s*:/.test(line) ? 'TitleUnicode:'+title : line)}};
+}
+function editSongTitle(details) {
+  if (!detailsCurrent(details) || !details.m) return;
+  modal('Edit song title','<form id="renameSong">' + field('Song title','newTitle',details.p.title,'text','required') +
+      '<p id="titleError" role="status" hidden></p><div class="cover-actions"><button type="button" class="btn" id="cancelTitle">Cancel</button>' +
+      '<button type="submit" id="saveTitle" class="btn bright">Save title</button></div></form>');
+  const input = $('newTitle'), button = $('saveTitle'), error = $('titleError');
+  input.focus();
+  input.select();
+  $('cancelTitle').onclick = () => dialog.close();
+  $('renameSong').onsubmit = async event => {
+    event.preventDefault();
+    const title = input.value.trim();
+    if (!title) { error.hidden=false; error.textContent='Enter a song title.'; input.focus(); return; }
+    if (title === details.p.title) { dialog.close(); return; }
+    button.disabled = true;
+    try { await saveSongDetails(details,titleChanges(details.p,title)); }
+    catch { error.hidden=false; error.textContent='Could not save the song title.'; button.disabled=false; }
+  };
+}
+function chooseSongCover(details = activeDetails()) {
+  if (!details.m || !detailsCurrent(details)) return;
+  const {p:project, m:target} = details;
   modal('Choose cover art', '<div class="cover-library" aria-label="Song cover library">' +
       coverTitles.map((name, i) => '<button type="button" data-cover="' + i + '"><img loading="lazy" src="' +
           coverPath(i) + '" alt=""><span>' + esc(name) + '</span></button>').join('') +
@@ -1436,31 +1513,22 @@ function chooseSongCover() {
       '<button class="btn bright" id="chooseCoverFile">Choose image…</button>' +
       '<button class="btn" id="skipCover">Keep current cover</button></div>');
   $('skipCover').onclick = () => dialog.close();
-  const library = dialog.querySelector('.cover-library');
+  const gallery = dialog.querySelector('.cover-library');
   let selection = 0;
   const errorLabel = $('coverError'), input = $('customCover');
   $('chooseCoverFile').onclick = () => input.click();
-  const current = () => media === target && s.p === project;
-  const picked = request => dialog.open && library.isConnected && current() && request === selection;
+  const picked = request => dialog.open && gallery.isConnected && detailsCurrent(details) && request === selection;
   const showError = error => {
     errorLabel.textContent = error.message || 'Cover artwork could not be opened.';
     errorLabel.hidden = false;
   };
-  function saveCover(blob, title, edit) {
-    if (!current()) return;
-    target.artwork = blob;
-    if (edit) target.coverEdit = edit;
-    else delete target.coverEdit;
-    project.sections ??= {};
-    const events = project.sections.Events || [];
-    project.sections.Events = ['0,0,"' + coverFilename(blob) + '",0,0', ...events.filter(line =>
-      !/^\s*(?:0|Background)\s*,/i.test(line))];
-    if (assets.cover) URL.revokeObjectURL(assets.cover);
-    assets.cover = URL.createObjectURL(blob);
-    $('cover').src = assets.cover;
-    $('cover').alt = title;
-    schedule(true);
-    dialog.close();
+  async function saveCover(blob, title, edit, isCurrent) {
+    const filename = await editedCoverName(target,blob);
+    if (!isCurrent() || !detailsCurrent(details)) return;
+    const events = project.sections?.Events || [];
+    const sections = {...project.sections,Events:['0,0,"' + filename + '",0,0', ...events.filter(line =>
+      !/^\s*(?:0|Background)\s*,/i.test(line))]};
+    await saveSongDetails(details,{sections},{artwork:blob,coverEdit:edit,coverFile:filename},title);
   }
   async function frameCover(source, title, saved) {
     const request = ++selection;
@@ -1468,22 +1536,25 @@ function chooseSongCover() {
     try {
       const original = await source, image = await decodeCover(original);
       if (!picked(request)) return;
-      editCoverCrop({modal, image, original, saved, project, onBack: chooseSongCover,
-        onSave: (artwork, framing) => saveCover(artwork, title, {
-          name:title, framing, source:artwork === original ? undefined : original
-        })
+      editCoverCrop({modal, image, original, saved, project, onBack: () => chooseSongCover(details),
+        onSave: (artwork, framing) => {
+          const crop = $('cropSurface');
+          return saveCover(artwork, title, {name:title, framing, source:artwork === original ? undefined : original},
+              () => dialog.open && crop.isConnected);
+        }
       });
     } catch (error) { if (picked(request)) showError(error) }
   }
-  $('adjustCover').hidden = !(target.artwork instanceof Blob);
-  $('adjustCover').onclick = () => frameCover(target.coverEdit?.source || target.artwork,
+  const bundledArt = bundledSongs.get(project.libraryKey)?.artwork;
+  $('adjustCover').hidden = !(target.artwork instanceof Blob) && !bundledArt;
+  $('adjustCover').onclick = () => frameCover(currentCoverSource(target,project,bundledArt),
       target.coverEdit?.name || 'Song cover', target.coverEdit?.framing || {full:true});
   input.onchange = () => {
     const file = input.files[0];
     input.value = '';
     if (file) frameCover(readCoverImage(file), file.name);
   };
-  library.onclick = async event => {
+  gallery.onclick = async event => {
     const button = event.target.closest('button[data-cover]');
     if (!button) return;
     const index = Number(button.dataset.cover), request = ++selection;
@@ -1492,7 +1563,7 @@ function chooseSongCover() {
       const response = await fetch(coverPath(index));
       if (!response.ok) throw Error('Cover artwork could not be opened.');
       const blob = await response.blob();
-      if (picked(request)) saveCover(blob, coverTitles[index]);
+      if (picked(request)) await saveCover(blob, coverTitles[index], undefined, () => picked(request));
     } catch (error) { if (picked(request)) showError(error) }
   };
 }
@@ -1516,7 +1587,10 @@ $('editorTrim').onclick = () => {
     } finally { busy = false; }
   }});
 };
-$('editorCover').onclick = chooseSongCover;
+$('editorCover').onclick = $('trackCoverEdit').onclick = () => chooseSongCover();
+$('editorTitleEdit').onclick = () => editSongTitle(activeDetails());
+$('songTitleEdit').onclick = () => editSelectedSong(editSongTitle);
+$('songCoverEdit').onclick = () => editSelectedSong(chooseSongCover);
 async function doImport(files) {
   if (!files.length || busy || pauseScreen.open || s.running === 'practice') return;
   let returnToSelect = false;
@@ -1613,7 +1687,9 @@ $('exportBtn').onclick = () => {
       for (const [k, el] of [
                ['title', 'expTitle'], ['artist', 'expArtist'], ['creator', 'expCreator'],
                ['version', 'expVersion']])
-        s.p[k] = $(el).value.trim() || s.p[k];
+        if (k === 'title' && $(el).value.trim() && $(el).value.trim() !== s.p.title)
+          Object.assign(s.p,titleChanges(s.p,$(el).value.trim()));
+        else s.p[k] = $(el).value.trim() || s.p[k];
       refresh();
       schedule();
       const ext = $('expType').value,

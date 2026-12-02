@@ -55,6 +55,18 @@ export async function stageImport(files, choose) {
 }
 export const safeName = name =>
     name.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim().slice(0, 150) || 'Beatmap';
+export async function editedCoverName(media, blob) {
+  const base = coverFilename(blob);
+  if (!media.archive) return base;
+  const ext = base.slice(base.lastIndexOf('.'));
+  if (media.coverFile?.endsWith(ext)) return media.coverFile;
+  const zip = await JSZip.loadAsync(media.archive);
+  const prefix = media.chartPath.slice(0, media.chartPath.lastIndexOf('/')+1);
+  const existing = new Set(Object.keys(zip.files).map(norm));
+  let name = base;
+  for (let i = 2; existing.has(norm(prefix+name)); i++) name = 'tap4k-cover-' + i + ext;
+  return name;
+}
 export async function packageMap(p, media, kitFile) {
   const zip = media.archive ? await JSZip.loadAsync(media.archive) : new JSZip(),
         path = media.chartPath ||
@@ -63,8 +75,10 @@ export async function packageMap(p, media, kitFile) {
   if (!media.archive)
     zip.file(
         path.slice(0, path.lastIndexOf('/') + 1) + p.audioName, await media.blob.arrayBuffer());
-  if (!media.archive && media.artwork instanceof Blob)
-    zip.file(coverFilename(media.artwork), await media.artwork.arrayBuffer());
+  if ((!media.archive || media.coverFile) && media.artwork instanceof Blob) {
+    const prefix = path.slice(0, path.lastIndexOf('/') + 1);
+    zip.file(prefix + (media.coverFile || coverFilename(media.artwork)), await media.artwork.arrayBuffer());
+  }
   if (kitFile) {
     const prefix = path.slice(0, path.lastIndexOf('/') + 1);
     for (const bank of ['normal', 'soft', 'drum']) {

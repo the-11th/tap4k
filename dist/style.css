@@ -110,3 +110,17 @@ dialog:has(.crop-editor) {width:min(860px,calc(100vw - 32px))}
 #sectionEdit[hidden],#sectionMoves[hidden],#timingNudges[hidden] {display:none}
 #testBpm[aria-pressed="true"] {color:#fff}
 #timingNudges {margin-bottom:10px}
+
+.editable-title {display:flex;align-items:center;gap:6px;min-width:0}
+.metadata-edit {display:none}
+.mapping .metadata-edit {display:inline-flex;align-items:center;justify-content:center;flex:none;width:26px;height:26px;color:#fac5dd;border-radius:50%;background:transparent;padding:4px}
+.metadata-edit:hover,.metadata-edit:focus-visible {color:white;background:#4d3045}
+.metadata-edit svg {width:16px;height:16px}
+.track-art {position:relative;flex:none;line-height:0}
+.art-edit {position:absolute;inset:0;width:100%!important;height:100%!important;border-radius:inherit!important}
+.mapping .art-edit,.mapping .art-edit:hover {background:transparent;align-items:flex-end;justify-content:flex-end}
+.art-edit i {padding:5px;background:#231724d9;border-radius:50%}
+.track-art .art-edit {padding:0}
+.track-art .art-edit i {padding:2px}
+.track-art .art-edit svg {width:12px;height:12px}
+#songCoverEdit {padding:9px}

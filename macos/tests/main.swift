@@ -125,6 +125,8 @@ import UniformTypeIdentifiers
             if (!document.querySelector('#dockSongs svg') || !document.querySelector('#songPlay svg')) throw Error('Missing in-game buttons');
             if (document.querySelector('.dock-brand') || document.querySelector('#songEdit').getClientRects().length || !document.querySelector('#songPlay').getClientRects().length)
                 throw Error('Play mode exposes edit actions or the removed brand');
+            if(['songTitleEdit','songCoverEdit','editorTitleEdit','trackCoverEdit'].some(id=>document.getElementById(id).getClientRects().length))
+                throw Error('Play mode exposes metadata editing');
             const selected=list.querySelector('[aria-pressed="true"]'), other=list.querySelector('[aria-pressed="false"]');
             if (other.getBoundingClientRect().left-selected.getBoundingClientRect().left < 8) throw Error('Selected song does not protrude');
             search.value='tidal';search.dispatchEvent(new Event('input'));
@@ -137,9 +139,40 @@ import UniformTypeIdentifiers
             document.querySelector('#dockEdit').click();
             if(!document.body.classList.contains('mapping') || document.querySelector('#songPlay').getClientRects().length) throw Error('Edit mode still exposes Play');
             document.querySelector('#songPlay').click();
+            document.querySelector('#songTitleEdit').click();return true;
+            """)
+        try await waitFor("document.querySelector('#newTitle')?.value==='Tidal Glass'")
+        _ = try await evaluate("""
+            document.querySelector('#newTitle').value='Tidal Glass <Reprise>';document.querySelector('#saveTitle').click();return true;
+            """)
+        try await waitFor("!document.querySelector('#dialog').open && document.querySelector('#selectTitle').textContent==='Tidal Glass <Reprise>'")
+        _ = try await evaluate("""
+            const {restore}=await import('./storage.js');
+            if((await restore()).chart.p.libraryKey!=='violet-horizon' || document.querySelector('#songSearch').value!=='tidal' ||
+                document.querySelector('.song-row strong').textContent!=='Tidal Glass <Reprise>') throw Error('Library rename changed the active chart or filter');
+            document.querySelector('#songCoverEdit').click();return true;
+            """)
+        try await waitFor("!!document.querySelector('#adjustCover') && !document.querySelector('#adjustCover').hidden")
+        _ = try await evaluate("document.querySelector('#adjustCover').click();return true")
+        try await waitFor("!!document.querySelector('#cropSurface')")
+        _ = try await evaluate("document.querySelector('#backCrop').click();document.querySelector('.cover-library button:nth-child(2)').click();return true")
+        try await waitFor("!document.querySelector('#dialog').open && document.querySelector('#songArt').src.startsWith('blob:')")
+        _ = try await evaluate("""
+            const src=document.querySelector('#songArt').src;
+            if(src!==document.querySelector('#selectBackdrop').src || src!==document.querySelector('.song-row img').src)
+                throw Error('Library artwork did not refresh throughout song selection');
             document.querySelector('#songEdit').click(); return true;
             """)
-        try await waitFor("!document.body.classList.contains('selecting') && document.querySelector('#trackTitle').textContent==='Tidal Glass' && !document.body.classList.contains('practice')")
+        try await waitFor("!document.body.classList.contains('selecting') && document.querySelector('#trackTitle').textContent==='Tidal Glass <Reprise>' && !document.body.classList.contains('practice')")
+        _ = try await evaluate("""
+            document.querySelector('#editorTitleEdit').click();document.querySelector('#newTitle').value='Tidal Glass';
+            document.querySelector('#saveTitle').click();return true;
+            """)
+        try await waitFor("!document.querySelector('#dialog').open && document.querySelector('#trackTitle').textContent==='Tidal Glass'")
+        _ = try await evaluate("""
+            document.querySelector('#trackCoverEdit').click();document.querySelector('.cover-library button').click();return true;
+            """)
+        try await waitFor("!document.querySelector('#dialog').open && document.querySelector('#cover').alt==='Signal Bloom'")
         _ = try await evaluate("""
             window.laneBounds = () => ['grid','keyrow'].flatMap(id=>{
                 const r=document.getElementById(id).getBoundingClientRect();
@@ -214,7 +247,7 @@ import UniformTypeIdentifiers
             """)
         try await waitFor("document.body.classList.contains('mapping') && !document.body.classList.contains('selecting')")
         _ = try await evaluate("document.querySelector('#editorImportAudio').click();return true")
-        try await waitFor("document.querySelectorAll('.cover-library button').length===50")
+        try await waitFor("document.querySelectorAll('dialog[open] .cover-library button').length===50 && document.querySelector('#trackTitle').textContent==='Offline check'")
         _ = try await evaluate("""
             const tiles=[...document.querySelectorAll('.cover-library button')];
             const seen=new Set();
@@ -630,6 +663,26 @@ import UniformTypeIdentifiers
             if(document.querySelector('#finalGrade')?.textContent!=='SS') throw Error('Skipping changed long-note scoring');
             return true;
             """)
+        _ = try await evaluate("""
+            const {editedCoverName,packageMap}=await import('./io.js');
+            const {loadMediaAssets}=await import('./samples.js');
+            const {restore}=await import('./storage.js');
+            const {chart,media}=await restore('tidal-glass');
+            if(chart.p.title!=='Tidal Glass' || !media.artwork || !media.coverFile) throw Error('Editor metadata did not persist');
+            const archived=new JSZip();
+            archived.file('Set/tap4k-cover.jpg','shared artwork');archived.file('Set/Other.osu','sibling difficulty');
+            const m={...media,archive:await archived.generateAsync({type:'blob'}),chartPath:'Set/Edit.osu',coverFile:undefined};
+            m.coverFile=await editedCoverName(m,media.artwork);
+            if(m.coverFile!=='tap4k-cover-2.jpg') throw Error('Expected a unique cover name');
+            const p={...chart.p,notes:[],sections:{Events:['0,0,"'+m.coverFile+'",0,0']}};
+            const {cover}=await loadMediaAssets(m,p,null);const image=new Image();image.src=cover;await image.decode();URL.revokeObjectURL(cover);
+            const zip=await JSZip.loadAsync(await packageMap(p,m));
+            if(!zip.file('Set/'+m.coverFile) || (await zip.file('Set/tap4k-cover.jpg').async('string'))!=='shared artwork' ||
+               (await zip.file('Set/Other.osu').async('string'))!=='sibling difficulty' ||
+               !(await zip.file('Set/Edit.osu').async('string')).includes('Title:Tidal Glass')) throw Error('Metadata export failed');
+            return true;
+            """)
+        print("Verified title and cover editing in song selection and the editor, library persistence and nested package exports.")
         print("Verified calibrated DFJK recording, live tempo and offset adjustments, section placement and undo.")
         print("Verified MP3 trim, preview, copy, export, intro skip and full-grade scoring.")
         print("Verified embedded front-cover selection, framing, previews, PNG persistence and export.")

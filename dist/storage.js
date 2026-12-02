@@ -56,13 +56,13 @@ export async function listSongs() {
   await completion(tx);
   return entries.result;
 }
-export async function persist(chart, media, summary) {
+export async function persist(chart, media, summary, makeActive = true) {
   const tx = (await db()).transaction(['studio', 'charts', 'media', 'songs'], 'readwrite');
   const studio = tx.objectStore('studio');
   tx.objectStore('charts').put(chart, summary.key);
   tx.objectStore('songs').put(summary, summary.key);
   if (media !== undefined) tx.objectStore('media').put(media, summary.key);
-  studio.put(summary.key, 'active');
+  if (makeActive) studio.put(summary.key, 'active');
   // Retire the single-session storage only when its replacement transaction commits.
   studio.delete('chart');
   studio.delete('media');

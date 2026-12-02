@@ -12,7 +12,7 @@ export class SongSelect {
     this.stopPreview = stopPreview;
     this.entries = [];
     this.rows = new Map();
-    this.urls = [];
+    this.urls = new Map();
     this.selected = null;
     this.visible = false;
     $('songSearch').oninput = () => this.drawList();
@@ -28,13 +28,13 @@ export class SongSelect {
 
   show(saved, activeKey) {
     this.urls.forEach(url => URL.revokeObjectURL(url));
-    this.urls = [];
+    this.urls = new Map();
     const songs = new Map(bundledSongs);
     for (const song of saved) {
       let art = song.artwork || bundledSongs.get(song.key)?.artwork || fallbackArt;
       if (art instanceof Blob) {
         art = URL.createObjectURL(art);
-        this.urls.push(art);
+        this.urls.set(song.key,art);
       }
       songs.set(song.key, {...song, artwork: art});
     }
@@ -44,6 +44,21 @@ export class SongSelect {
     $('songSelect').hidden = false;
     document.body.classList.add('selecting');
     this.visible = true;
+    this.drawList();
+  }
+
+  updateDetails(key, title, artwork) {
+    const song = this.entries.find(entry => entry.key === key);
+    if (!song) return;
+    // Bundled entries are shared defaults. Replace the library entry with a local copy.
+    let art = song.artwork;
+    if (artwork) {
+      const old = this.urls.get(key);
+      if (old) URL.revokeObjectURL(old);
+      art = URL.createObjectURL(artwork);
+      this.urls.set(key, art);
+    }
+    this.entries[this.entries.indexOf(song)] = {...song, title, artwork:art};
     this.drawList();
   }
 
