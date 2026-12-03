@@ -1,3 +1,4 @@
+import {paintRange} from './form-controls.js';
 import {setDropdownValue} from './dropdowns.js';
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
@@ -85,6 +86,7 @@ export function editCoverCrop({modal, image, original, saved, project, onSave, o
     setDropdownValue(mode, draft.full ? 'full' : 'square');
     zoom.disabled = draft.full || maxZoom === 1;
     zoom.value = draft.zoom;
+    paintRange(zoom);
     byId('cropScale').value = draft.full ? '—' : Math.round(draft.zoom * 100) + '%';
     stage.style.cursor = draft.full ? 'default' : 'grab';
   }

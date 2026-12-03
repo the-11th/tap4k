@@ -317,6 +317,17 @@ import UniformTypeIdentifiers
             _ = try await evaluate("document.querySelector(selector).click();return true", args: ["selector":selector])
             if screen == "settings" {
                 _ = try await evaluate("""
+                    const offset=document.querySelector('#universalOffset'), steps=offset.closest('.numeric-field').querySelectorAll('button');
+                    const initial=offset.valueAsNumber;
+                    steps[0].click();
+                    if(offset.valueAsNumber!==initial+1) throw Error('Offset increase failed');
+                    steps[1].click();
+                    if(offset.valueAsNumber!==initial) throw Error('Offset decrease failed');
+                    const volume=document.querySelector('#music'), previous=volume.value;
+                    volume.value='0.25';volume.dispatchEvent(new Event('input'));
+                    if(getComputedStyle(volume).appearance!=='none' || volume.style.getPropertyValue('--range-fill')!=='25%')
+                        throw Error('Slider skin did not track the current volume');
+                    volume.value=previous;volume.dispatchEvent(new Event('input'));
                     const button=document.querySelector('#kit-picker');
                     button.click();
                     const menu=document.querySelector('#kit-options:popover-open');
@@ -325,6 +336,16 @@ import UniformTypeIdentifiers
                     button.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
                     if (!document.querySelector('#dialog').open || document.querySelector('.choice-menu'))
                         throw Error('Escape did not dismiss only the hitsound picker');
+                    return true;
+                    """)
+            }
+            if screen == "gameplay-settings" {
+                _ = try await evaluate("""
+                    const box=document.querySelector('#mirror'), before=box.checked;
+                    box.labels[0].click();
+                    if(getComputedStyle(box).appearance!=='none' || box.checked===before)
+                        throw Error('Skinned checkbox did not toggle through its label');
+                    box.labels[0].click();
                     return true;
                     """)
             }
@@ -1278,7 +1299,7 @@ import UniformTypeIdentifiers
                 if(!a.width || Math.abs((a.top+a.bottom-b.top-b.bottom)/2)>2)
                     throw Error('Tolerance field is missing from its switch row');
             };
-            if(active('suggestSpacing') || !active('suggestAlign') || !spacing.parentElement.hidden)
+            if(active('suggestSpacing') || !active('suggestAlign') || !spacing.closest('.tolerance').hidden)
                 throw Error('Alignment did not switch spacing off');
             checkRow(align,get('suggestAlign'));set(align,4);
             const right=get('smart').getBoundingClientRect().right;
@@ -1286,7 +1307,7 @@ import UniformTypeIdentifiers
                 if(Math.abs(get(id).getBoundingClientRect().right-right)>1)throw Error('Misaligned inspector switch '+id);
             }
             get('suggestSpacing').click();
-            if(active('suggestAlign') || !active('suggestSpacing') || !align.parentElement.hidden)
+            if(active('suggestAlign') || !active('suggestSpacing') || !align.closest('.tolerance').hidden)
                 throw Error('Spacing did not switch alignment off');
             checkRow(spacing,get('suggestSpacing'));set(spacing,16);
             if(get('spacingList').children.length || align.value!=='4')throw Error('Spacing exceeded its independent gap limit');

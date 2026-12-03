@@ -210,17 +210,21 @@ dialog:has(#beatmapReview) {width:min(600px,94vw)}
 #editConversation {display:grid;gap:8px;max-height:20vh;overflow:auto}
 #editConversation:empty {display:none}
 
-/* Shared picker surfaces for song select, the editor and modal dialogs. */
+/* Controls share the same surface and focus colors across scenes. */
+:root {
+  --control-bg:#27232c; --control-edge:#413844; --control-hover:#79536b;
+  --control-track:#443a48; --control-ink:#342330;
+}
 .choice-trigger {
   width:100%;min-width:0;height:35px;padding:0 10px;gap:10px;justify-content:flex-start;
-  font:550 13px var(--ui);text-align:left;color:var(--text);background:#27232c;
-  border:1px solid #413844;border-radius:6px;
+  font:550 13px var(--ui);text-align:left;color:var(--text);background:var(--control-bg);
+  border:1px solid var(--control-edge);border-radius:6px;
 }
 .choice-trigger::after {
   content:"";flex:none;width:6px;height:6px;margin:-3px 2px 0 auto;
   border:solid #bfafc3;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);
 }
-.choice-trigger:hover,.choice-trigger[aria-expanded="true"] {background:#342b36;border-color:#79536b}
+.choice-trigger:hover,.choice-trigger[aria-expanded="true"] {background:#342b36;border-color:var(--control-hover)}
 .choice-trigger[aria-expanded="true"]::after {transform:rotate(225deg);margin-top:3px;border-color:var(--pink)}
 .choice-trigger:focus-visible {outline:2px solid var(--pink);outline-offset:2px}
 .choice-name {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -243,3 +247,89 @@ dialog:has(#beatmapReview) {width:min(600px,94vw)}
 }
 .choice-menu .is-active,.choice-menu [role="option"]:hover {background:#42313e}
 .choice-menu [aria-disabled="true"] {opacity:.45;cursor:default}
+
+/* Range inputs retain native dragging, arrow keys and accessibility values. */
+input[type="range"]:not(#songSeek) {
+  appearance:none;width:100%;min-width:0;height:22px;margin:2px 0;padding:0;
+  border:0;background:transparent;cursor:pointer;
+  --track-paint:linear-gradient(to right,var(--pink) var(--range-fill,0%),var(--control-track) var(--range-fill,0%));
+  --thumb-color:#ffd0e3;
+}
+input[type="range"]:not(#songSeek)::-webkit-slider-runnable-track {
+  height:4px;border-radius:3px;background:var(--track-paint);
+}
+input[type="range"]:not(#songSeek)::-webkit-slider-thumb {
+  appearance:none;width:12px;height:16px;margin-top:-6px;border-radius:4px;
+  border:2px solid var(--control-bg);background:var(--thumb-color);box-shadow:0 0 0 1px var(--control-hover);
+}
+input[type="range"]:not(#songSeek)::-moz-range-track {height:4px;border-radius:3px;background:var(--track-paint)}
+input[type="range"]:not(#songSeek)::-moz-range-thumb {
+  box-sizing:border-box;width:12px;height:16px;border-radius:4px;border:2px solid var(--control-bg);
+  background:var(--thumb-color);box-shadow:0 0 0 1px var(--control-hover);
+}
+input[type="range"]:not(#songSeek):is(:hover,:active) {--thumb-color:#ffe7f0}
+input[type="range"]:not(#songSeek):focus-visible {outline:2px solid var(--pink);outline-offset:1px;border-radius:5px}
+input[type="range"]:not(#songSeek):disabled {opacity:.45;cursor:default}
+
+input[type="checkbox"] {
+  appearance:none;display:inline-block;flex:none;box-sizing:border-box;width:16px;height:16px;
+  margin:0 5px 0 0;vertical-align:-3px;border:1px solid #736476;border-radius:4px;
+  background:var(--control-bg) no-repeat center;cursor:pointer;
+}
+.check input[type="checkbox"]:last-child {margin:0}
+input[type="checkbox"]:hover {border-color:var(--pink)}
+input[type="checkbox"]:checked {
+  background-color:var(--pink);border-color:var(--pink);
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3.5 8 3 3 6-6' fill='none' stroke='%23342330' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.switch,input[type="checkbox"][role="switch"] {
+  box-sizing:border-box;width:32px;height:18px;padding:2px;margin:0;flex:none;border-radius:20px;
+  border:1px solid #736476;background:var(--control-bg);align-items:center;
+}
+.switch b,input[type="checkbox"][role="switch"]::before {
+  display:block;width:12px;height:12px;border-radius:50%;background:#c6b7c8;
+}
+input[type="checkbox"][role="switch"] {display:inline-flex}
+input[type="checkbox"][role="switch"]::before {content:""}
+.switch[aria-checked="true"],input[type="checkbox"][role="switch"]:checked {
+  justify-content:flex-end;background:var(--pink);border-color:var(--pink);
+}
+.switch[aria-checked="true"] b,input[type="checkbox"][role="switch"]:checked::before {background:var(--control-ink)}
+.switch:hover,input[type="checkbox"][role="switch"]:hover {border-color:var(--pink)}
+input[type="checkbox"]:disabled {opacity:.45;cursor:default}
+.review-change input[type="checkbox"] {margin-right:8px}
+
+.numeric-field {
+  display:inline-flex;align-items:center;gap:6px;min-width:0;width:100%;height:35px;padding:0 3px 0 9px;
+  border:1px solid var(--control-edge);border-radius:6px;background:var(--control-bg);color:var(--text);
+}
+.numeric-field:hover {border-color:var(--control-hover)}
+.numeric-field:focus-within {border-color:var(--pink);outline:1px solid var(--pink);outline-offset:0}
+.numeric-field input[type="number"] {
+  appearance:textfield;flex:1;min-width:0;width:0;height:100%;padding:0;margin:0;
+  border:0;outline:0;background:transparent;color:inherit;font:13px var(--mono);font-variant-numeric:tabular-nums;
+}
+.numeric-field input::-webkit-inner-spin-button,.numeric-field input::-webkit-outer-spin-button {appearance:none;margin:0}
+.number-steps {display:grid;flex:none;align-self:stretch;width:18px;padding:2px 0}
+.number-steps button {
+  min-width:0;min-height:0;padding:0;border:0;border-radius:3px;background:transparent;color:#c6aec4;
+}
+.number-steps button::before {
+  content:"";width:5px;height:5px;border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:rotate(-45deg);
+}
+.number-steps button:last-child::before {transform:rotate(135deg)}
+.number-steps button:hover,.number-steps button:active {background:#493545;color:#ffd0e3}
+.numeric-field:has(input:disabled) {opacity:.45}
+.numeric-field:has(input:is(:disabled,[readonly])) .number-steps {visibility:hidden}
+.tolerance .numeric-field {width:calc(5ch + 21px);height:26px;padding-left:5px;gap:2px}
+.tolerance .numeric-field input {font-size:12px}
+.tolerance .number-steps {width:13px;padding:1px 0}
+@media (forced-colors:active) {
+  input[type="checkbox"],input[type="range"]:not(#songSeek) {appearance:auto}
+  input[type="checkbox"][role="switch"]::before {display:none}
+  .numeric-field {border-color:ButtonText}
+}
+
+/* Stack tempo and offset when their units and steppers would crowd the digits. */
+.inspector-group .pair {flex-wrap:wrap}
+.inspector-group .pair > label {flex:1 1 118px}

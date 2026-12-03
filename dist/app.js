@@ -1,3 +1,4 @@
+import {installFormControls, paintRange} from './form-controls.js';
 import {installDropdowns, setDropdownValue} from './dropdowns.js';
 import {openBeatmapReview} from './review-panel.js';
 import {spacingSuggestions} from './spacing.js';
@@ -256,7 +257,7 @@ function refresh() {
   }
   $('speed').value = prefs.speed;
   $('speedRead').textContent = Number(prefs.speed).toFixed(1) + '×';
-  $('speed').style.setProperty('--range-fill', (prefs.speed - .5) / 2.5 * 100 + '%');
+  paintRange($('speed'));
   const testing = s.running === 'timing';
   $('testBpm').textContent = testing ? 'Stop BPM test' : 'Test BPM';
   $('testBpm').setAttribute('aria-pressed', testing);
@@ -979,7 +980,7 @@ function updateAlignmentSuggestions() {
     $(key).classList.toggle('on',prefs[key]);
     list.hidden = !available || !prefs[key];
     const input = $(setting);
-    input.parentElement.hidden = list.hidden;
+    input.closest('.tolerance').hidden = list.hidden;
     if (document.activeElement !== input) input.value = prefs[setting];
   }
   s.suggestedAnchors = direct && prefs.suggestAlign ? suggestedGroups : null;
@@ -1539,7 +1540,10 @@ function modal(title, html) {
   $('dialogTitle').textContent = title;
   $('dialogBody').innerHTML = html;
   icons($('dialogBody'));
-  queueMicrotask(() => installDropdowns($('dialogBody')));
+  queueMicrotask(() => {
+    installDropdowns($('dialogBody'));
+    installFormControls($('dialogBody'));
+  });
   if (!dialog.open) dialog.showModal()
 }
 $('closeDialog').onclick = () => dialog.close();
@@ -2773,4 +2777,5 @@ async function boot() {
   }
 }
 installDropdowns(document);
+installFormControls(document);
 boot();
