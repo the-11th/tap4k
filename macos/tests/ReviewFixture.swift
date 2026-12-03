@@ -33,7 +33,8 @@ final class ReviewFixture: URLProtocol {
                   wav.dropFirst(44).contains(where: { $0 != 0 }),
                   let text = parts.first?["text"] as? String,
                   let context = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String:Any],
-                  context["focus"] as? String == "Check vocal pickups",
+                  let focus = context["focus"] as? String, focus == "Check vocal pickups" ||
+                      (focus == "Continue that pattern" && ((context["previousEdits"] as? [[String:Any]])?.last?["edits"] as? [[String:Any]])?.count == 1),
                   let onsets = context["onsets"] as? [[Int]], !onsets.isEmpty,
                   let grid = context["grid"] as? [Int], let notes = context["notes"] as? [[Any]],
                   let target = grid.first(where: { t in t > 100 && t < 1000 && !notes.contains(where: { n in
@@ -78,14 +79,25 @@ extension Check {
                 const run=document.querySelector('#reviewRun'), status=document.querySelector('#reviewStatus');
                 for(let i=0;run.disabled && i<100;i++) await sleep(250);
                 if(run.disabled) throw Error('Could not connect to subscription: '+status.textContent);
-                document.querySelector('#reviewRun').click();
+                const notes=JSON.parse(window.beforeReview), n=notes.find(n=>n.t>300 && n.t<11500 && n.end==null &&
+                    !notes.some(other=>other!==n && other.lane===n.lane && other.t<=n.t+11 && (other.end??other.t)>=n.t));
+                if(!n) throw Error('Missing demo note for direct edit');
+                const to=n.t+11,{fmt}=await import('./core.js'), field=document.querySelector('#reviewFocus');
+                field.value='Move only the '+['D','F','J','K'][n.lane]+' single note at '+n.t+' ms to my confirmed lyric pickup ['+fmt(to,true)+']. Keep all other notes in place.';
+                field.dispatchEvent(new Event('input'));
+                document.querySelector('#editWithChat').click();
                 for(let i=0;i<950;i++){
                     await sleep(250);
-                    if(status.textContent.startsWith('Review complete') && !document.querySelector('#reviewChat').hidden) break;
-                    if(!document.querySelector('#reviewStop').hidden || !status.textContent) continue;
-                    throw Error(status.textContent);
+                    if(!document.querySelector('#reviewStop').hidden) continue;
+                    if(!document.querySelector('#undoChatEdit').hidden) break;
+                    throw Error('Direct edit: '+status.textContent+' '+document.querySelector('#editConversation').textContent);
                 }
-                if(!document.querySelector('#reviewResults h3')) throw Error('Missing subscription review');
+                await window.tap4kSaveBeforeQuit();
+                let changed=JSON.parse(await window.readReviewChart());
+                if(changed.find(note=>note.id===n.id)?.t!==to) throw Error('Chat edit did not persist the lyric pickup');
+                document.querySelector('#undoChatEdit').click();
+                await window.tap4kSaveBeforeQuit();
+                if(await window.readReviewChart()!==window.beforeReview) throw Error('Chat undo did not restore the demo chart');
                 const info=JSON.parse(await webkit.messageHandlers.beatmapReview.postMessage({action:'codexStatus'}));
                 if(!info.thread || !info.connected) throw Error('Missing persisted subscription chat');
                 return info.thread;
@@ -124,6 +136,28 @@ extension Check {
             document.querySelector('#undo').click();
             await window.tap4kSaveBeforeQuit();
             if(await window.readReviewChart()!==window.beforeReview) throw Error('Undo did not restore chart');
+            return true;
+            """)
+        _ = try await evaluate("document.querySelector('#reviewChart').click();document.querySelector('#reviewBilling').click();return true")
+        for (index,focus) in ["Check vocal pickups","Continue that pattern"].enumerated() {
+            try await waitFor("document.querySelector('#editWithChat')?.disabled === false")
+            _ = try await evaluate("""
+                const field=document.querySelector('#reviewFocus');
+                field.value=focus;field.dispatchEvent(new Event('input'));
+                document.querySelector('#editWithChat').click();return true;
+                """,args:["focus":focus])
+            try await waitFor("document.querySelectorAll('#editConversation p').length===" + String(index+1))
+            _ = try await evaluate("""
+                await window.tap4kSaveBeforeQuit();
+                if(JSON.parse(await window.readReviewChart()).length!==JSON.parse(window.beforeReview).length+count) throw Error('Follow-up edit was not saved');
+                return true;
+                """,args:["count":index+1])
+        }
+        _ = try await evaluate("""
+            document.querySelector('#undoChatEdit').click();
+            await window.tap4kSaveBeforeQuit();
+            if(JSON.parse(await window.readReviewChart()).length!==JSON.parse(window.beforeReview).length+1)
+                throw Error('Undo should restore one chat edit');
             return true;
             """)
     }

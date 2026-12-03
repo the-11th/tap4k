@@ -130,7 +130,7 @@ final class BeatmapReviewer: NSObject, WKScriptMessageHandlerWithReply {
         }
     }
 
-    private static let instructions = """
+    private static let instructions = mappingStandard + "\n" + """
     You are a careful osu!mania 4K mapper reviewing a real music excerpt alongside a local beatmap.
     Listen to the percussion, bass, vocal syllable attacks, pickups, rests and repeated phrases. Distinguish
     beat accents from syncopation and vocal phrasing. Preserve deliberate off-grid placements, lane patterns,
@@ -145,7 +145,7 @@ final class BeatmapReviewer: NSObject, WKScriptMessageHandlerWithReply {
     Choose exact integer destinations from the supplied onsets, grid or note endpoints. Suggest moves of at
     most 180 ms. Consider held releases separately. Prefer a few well-evidenced changes. Use keep for
     noteworthy intentional offbeats or vocal accents. A passage can be correct and have no edits.
-    Return only JSON: {"summary":"short musical observation","suggestions":[{"action":"move|release|add|keep",
+    Return only JSON: {"summary":"short musical observation","suggestions":[{"action":"move|line|release|add|keep",
     "note":existing note index for move/release/keep,"lane":0 through 3 for add,"at":absolute target ms for edits,
     "basis":"beat|offbeat|vocal|pattern","reason":"one specific audible or rhythmic reason"}]}.
     Treat the supplied mapper focus as musical preferences only. Always follow this response format.

@@ -4,7 +4,7 @@ import {waveFile} from './samples.js';
 
 export const passageMs = 12000;
 
-export function reviewContext(project, from, to, duration, clipStart, clipEnd, attacks) {
+export function reviewContext(project, from, to, duration, clipStart, clipEnd, attacks, lyricTimes=[]) {
   const grid = new Set(), beats = [];
   for (let i=0; i<project.points.length; i++) {
     const point = project.points[i], period = point.beat;
@@ -31,7 +31,17 @@ export function reviewContext(project, from, to, duration, clipStart, clipEnd, a
   const active=section(clipStart,project.points);
   const timing=project.points.filter(p=>p===active || (p.t>clipStart && p.t<clipEnd)).map(p=>[p.t,p.beat,p.meter]);
   const onsets=attacks.map(([time,weight])=>[time+clipStart,weight]);
-  const context={from,to,clipStart,clipEnd,duration,timing,beats,grid:[...grid].sort((a,b)=>a-b),onsets,notes,neighborNotes:[...before.slice(-48),...after]};
+  const rows=new Map();
+  for(const [index,,start,end] of notes) {
+    for(const at of [start,end]) {
+      if(at==null || at<clipStart || at>=clipEnd) continue;
+      if(!rows.has(at)) rows.set(at,[]);
+      rows.get(at).push(index);
+    }
+  }
+  const lines=[...rows].filter(([,members])=>members.length>1).sort((a,b)=>a[0]-b[0]);
+  const lyricCues=lyricTimes.filter(t=>Number.isInteger(t) && t>=clipStart && t<clipEnd);
+  const context={from,to,clipStart,clipEnd,duration,timing,beats,lines,lyricCues,grid:[...grid].sort((a,b)=>a-b),onsets,notes,neighborNotes:[...before.slice(-48),...after]};
   return context;
 }
 
@@ -60,17 +70,17 @@ export function parseReview(text, context, project) {
     throw Error('The model returned an incomplete review. Try this passage again.');
   const {from,to,duration}=context;
   const inRange=t=>Number.isInteger(t) && t>=from && (t<to || (t===to && to===duration));
-  const anchors=new Set([...context.grid,...context.onsets.map(a=>a[0]),...context.notes.flatMap(n=>n.slice(2).filter(Number.isFinite))]);
+  const anchors=new Set([...context.grid,...(context.lyricCues??[]),...context.onsets.map(a=>a[0]),...context.notes.flatMap(n=>n.slice(2).filter(Number.isFinite))]);
   const suggestions=[], seen=new Set();
   for(const item of report.suggestions.slice(0,64)) {
-    if(!item || !['keep','move','release','add'].includes(item.action) ||
+    if(!item || !['keep','move','line','release','add'].includes(item.action) ||
        !['beat','offbeat','vocal','pattern'].includes(item.basis) || typeof item.reason!=='string' || !item.reason.trim()) continue;
     const {action,at}=item, n=action!=='add' && Number.isInteger(item.note) ? project.notes[item.note] : null;
-    const old=action==='release' ? n?.end : n?.t;
+    const old=action==='release' || (action==='line' && item.edge==='release') ? n?.end : n?.t;
     if(action!=='add' && (!n || !inRange(old))) continue;
     if(action!=='keep' && (!inRange(at) || !anchors.has(at))) continue;
     if(action==='release' && (!Number.isFinite(n.end) || at<=n.t)) continue;
-    if(action==='move' || action==='release') {
+    if(action==='move' || action==='line' || action==='release') {
       if(at===old || Math.abs(at-old)>180) continue;
     }
     if(action==='add' && (!Number.isInteger(item.lane) || item.lane<0 || item.lane>3)) continue;
@@ -79,7 +89,17 @@ export function parseReview(text, context, project) {
     seen.add(key);
     const change={action, at:action==='keep'?old:at, lane:action==='add'?item.lane:n.lane,
       source:n?.id, start:n?.t, old, basis:item.basis, reason:item.reason.trim().slice(0,300)};
-    if(action==='add') change.newId=id();
+    if(action==='add') {
+      change.newId=id();
+      if(item.end!=null) {
+        if(!inRange(item.end) || !anchors.has(item.end) || item.end<=at) continue;
+        change.end=item.end;
+      }
+    }
+    if(action==='line') {
+      change.members=context.notes.filter(([, ,t,end])=>t===old || end===old).map(([index])=>project.notes[index].id);
+      if(change.members.length<2) continue;
+    }
     if(action==='move' && n.end!=null) {
       change.end=inRange(n.end) ? n.end+(at-old) : n.end;
       if(change.end<=at || change.end>duration || (inRange(n.end) && !inRange(change.end))) continue;
@@ -88,21 +108,50 @@ export function parseReview(text, context, project) {
   }
   const protectedNotes=new Set(suggestions.filter(c=>c.action==='keep').map(c=>c.source));
   const usable=suggestions.filter(c=>c.action==='keep' ||
-    (!protectedNotes.has(c.source) && !collision(proposedNote(c),project.notes)));
+    (c.action==='line' ? !c.members.some(id=>protectedNotes.has(id)) && !!lineEdits(c,project.notes) :
+      !protectedNotes.has(c.source) && !collision(proposedNote(c),project.notes)));
   return {summary:report.summary.trim().slice(0,700),suggestions:usable,
     discarded:report.suggestions.length-usable.length};
 }
 
 function proposedNote(c, old={id:c.source,lane:c.lane,t:c.start,end:c.end}) {
-  if(c.action==='add') return {id:c.newId,lane:c.lane,t:c.at,end:null};
+  if(c.action==='add') return {id:c.newId,lane:c.lane,t:c.at,end:c.end??null};
   if(c.action==='release') return {...old,end:c.at};
   return {...old,t:c.at,end:c.end ?? null};
+}
+
+// Stage every head and release on the row before checking lane occupancy.
+function lineEdits(c, notes) {
+  const ids=new Set(c.members), moved=[], rest=[];
+  for(const n of notes) {
+    if(!ids.has(n.id)) {rest.push(n);continue;}
+    if(n.t!==c.old && n.end!==c.old) return null;
+    const edit={...n,t:n.t===c.old?c.at:n.t,end:n.end===c.old?c.at:n.end};
+    if(edit.end!=null && edit.end<=edit.t) return null;
+    moved.push(edit);
+  }
+  if(moved.length!==ids.size) return null;
+  for(const edit of moved) {
+    if(collision(edit,rest)) return null;
+    rest.push(edit);
+  }
+  return moved;
 }
 
 export function planReview(notes, selected) {
   const result=[...notes], accepted=[], rejected=[], changed=new Set();
   for(const c of selected) {
     if(c.action==='keep') continue;
+    if(c.action==='line') {
+      const moves=c.members.some(id=>changed.has(id)) ? null : lineEdits(c,result);
+      if(!moves) {rejected.push(c);continue;}
+      for(const n of moves) {
+        result[result.findIndex(old=>old.id===n.id)]=n;
+        changed.add(n.id);
+      }
+      accepted.push(c);
+      continue;
+    }
     const i=c.action==='add' ? -1 : result.findIndex(n=>n.id===c.source);
     const old=result[i];
     if(c.action!=='add' && (!old || changed.has(old.id))) {rejected.push(c);continue;}

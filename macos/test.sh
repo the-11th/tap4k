@@ -15,4 +15,12 @@ cp macos/Info.plist "$qa/Contents/Info.plist"
 bash macos/build-review-service.sh "$qa" "$stage" "${TAP4K_CODEX_PROJECT:-$PWD}" app.tap4k.offlinecheck.review-service "$(uname -m)"
 xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -module-cache-path "${TMPDIR:-/tmp}/tap4k-swift-modules" macos/tests/{main,ReviewFixture}.swift macos/{PlayerWindow,BeatmapReviewer,CodexConnection,ReviewService,LocalResources}.swift -o "$qa/Contents/MacOS/Tap4K"
 codesign --force --sign - --entitlements macos/entitlements.plist "$qa"
-"$qa/Contents/MacOS/Tap4K"
+if [[ "${TAP4K_TEST_FINDER:-0}" == 1 ]]; then
+  result="$stage/workflow.log"
+  touch "$result"
+  open -n -W --stdout "$result" --stderr "$result" --env TAP4K_TEST_REVIEW=1 --env TAP4K_TEST_BACKGROUND=1 --env "TAP4K_TEST_CODEX=${TAP4K_TEST_CODEX:-0}" "$qa"
+  cat "$result"
+  grep -q 'Mac offline workflow passed' "$result"
+else
+  "$qa/Contents/MacOS/Tap4K"
+fi

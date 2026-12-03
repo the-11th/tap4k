@@ -43,3 +43,27 @@ test('intentional timing, range boundaries, hold collisions and measured destina
   assert.equal(report.discarded,7);
   assert.throws(()=>parseReview('invalid',ctx,project),/unreadable/);
 });
+
+test('chord lines move heads and held releases together to a timed lyric cue',()=>{
+  const chart={points:project.points,notes:[
+    {id:'h',lane:0,t:210,end:503}, {id:'a',lane:1,t:503,end:802,sound:4}, {id:'b',lane:3,t:503,end:null}
+  ]};
+  const passage=reviewContext(chart,350,900,2200,0,1200,[],[487]);
+  assert.deepEqual(passage.lines,[[503,[0,1,2]]]);
+  const requests=[{...proposal('line',0,487,'vocal'),edge:'release'}];
+  const get=()=>parseReview(JSON.stringify({summary:'pickup',suggestions:requests}),passage,chart);
+  assert.deepEqual(planReview(chart.notes,get().suggestions).notes.map(n=>[n.t,n.end]),[[210,487],[487,802],[487,null]]);
+  assert.equal(chart.notes[0].end,503);
+  chart.notes.push({id:'occupied',lane:3,t:485,end:490});
+  assert.equal(get().suggestions.length,0);
+});
+
+test('timed MP3 lyric markers use millisecond stamps and omit untimed text',async()=>{
+  const {embeddedLyricCues}=await import('../dist/mp3-cover.js');
+  const data=Buffer.from([3,101,110,103,2,1,0,65,0,0,0,1,244,66,0,0,0,3,232]);
+  const header=Buffer.alloc(10);header.write('SYLT');header.writeUInt32BE(data.length,4);
+  const tag=Buffer.alloc(10);tag.write('ID3');tag[3]=3;tag[9]=header.length+data.length;
+  assert.deepEqual(await embeddedLyricCues(new Blob([tag,header,data])),[500,1000]);
+  data[4]=1;
+  assert.deepEqual(await embeddedLyricCues(new Blob([tag,header,data])),[]);
+});

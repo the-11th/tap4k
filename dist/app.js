@@ -1540,17 +1540,22 @@ $('reviewChart').hidden = !reviewBridge;
 $('reviewChart').onclick = () => {
   if (!reviewBridge || busy || !buffer || s.mode!=='edit' || library?.visible) return;
   pause();
-  const project=s.p, index=chartIndex(project);
+  const project=s.p;
+  let index=chartIndex(project);
   const valid=()=>s.p===project && chartIndex(project)===index && s.mode==='edit' && !library?.visible;
   let selection=s.sectionRange?.slice();
   if(selection && s.sectionIds.size) {
     for(const note of project.notes) if(s.sectionIds.has(note.id)) selection[1]=Math.max(selection[1],note.end??note.t);
   }
-  openBeatmapReview({modal,bridge:reviewBridge,project,buffer,duration:s.duration,position:s.pos,
-    selection,isCurrent:valid,mixer:audio,kit:prefs.kit,apply:notes=>{
+  openBeatmapReview({modal,bridge:reviewBridge,project,buffer,media,duration:s.duration,position:s.pos,
+    selection,isCurrent:valid,mixer:audio,kit:prefs.kit,undoEdit:()=>{
+      if(!valid()) return;
+      revert(history,future);index=chartIndex(project);
+    },apply:notes=>{
       if(!valid()) return;
       const before=snapshot();
       project.notes=notes;commit(before);
+      index=chartIndex(project);
       msg('Beatmap review applied. Undo with ⌘Z.');
     }});
 };

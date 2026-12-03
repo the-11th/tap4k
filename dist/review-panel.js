@@ -1,20 +1,24 @@
+import {embeddedLyricCues} from './mp3-cover.js';
 import {fmt,id} from './core.js';
 import {parseReview, planReview, reviewClip, reviewContext, passageMs} from './beatmap-review.js';
 
 const laneNames=['D','F','J','K'];
-const actions={move:'Move note',release:'Move release',add:'Add note',keep:'Keep note'};
+const actions={line:'Move chord line',move:'Move note',release:'Move release',add:'Add note',keep:'Keep note'};
 
-export function openBeatmapReview({modal,bridge,project,buffer,duration,position,selection,isCurrent,apply,mixer,kit}) {
+export function openBeatmapReview({modal,bridge,project,buffer,media,duration,position,selection,isCurrent,apply,undoEdit,mixer,kit}) {
   modal('Beatmap review', `<section id="beatmapReview">
     <div class="switchrow"><label id="reviewBillingLabel">API billing</label><button type="button" class="switch" id="reviewBilling" role="switch" aria-checked="false" aria-labelledby="reviewBillingLabel"><b></b></button></div>
     <div class="review-controls"><label class="field">Review range<select id="reviewRange">
     <option value="cursor">12 seconds from playhead</option><option value="whole">Whole beatmap</option></select></label>
     <button class="btn" id="reviewConnect">Connect ChatGPT</button></div>
-    <label class="field">Mapper instructions <input id="reviewFocus" class="dialogbodyinput" maxlength="600" placeholder="Preserve the vocal pickups in the chorus"></label>
+    <div id="editConversation" role="log"></div>
+    <label class="field">Edit request<textarea id="reviewFocus" class="dialogbodyinput" rows="2" maxlength="3000" placeholder="Tighten the chorus chords and keep the vocal pickups"></textarea></label>
+    <p>Align notes and chord lines to the local beat, musical attacks and lyric cues. Preserve intentional offbeats and check held releases. For a known lyric pickup, include its time, such as [00:42.180].</p>
     <p id="reviewDisclosure"></p>
     <button class="btn" id="reviewChat" hidden>Open project chat ↗</button>
-    <div class="cover-actions"><button class="btn bright" id="reviewRun">Review timing</button>
+    <div class="cover-actions"><button class="btn bright" id="editWithChat">Edit beatmap</button><button class="btn" id="reviewRun">Preview edits</button>
     <button class="btn" id="reviewStop" hidden>Stop review</button></div>
+    <button class="btn" id="undoChatEdit" hidden>Undo last chat edit</button>
     <p id="reviewStatus" role="status"></p><div id="reviewResults"></div>
     <button class="btn bright" id="reviewApply" hidden>Apply selected edits</button></section>`);
   const root=document.getElementById('beatmapReview'), dialog=root.closest('dialog');
@@ -23,7 +27,8 @@ export function openBeatmapReview({modal,bridge,project,buffer,duration,position
   const valid=()=>root.isConnected && dialog.open && isCurrent();
   let active=null, next=null, connected=false, voices=[], closed=false;
   let billed=false, generation=0, connecting=false, thread='', projectPath='';
-  const saved=new Map();
+  const saved=new Map(), conversation=[];
+  let lyricTimes, lastApplied;
   if(selection) {
     range.add(new Option('Highlighted section','selection'),0);
     range.value='selection';
@@ -52,8 +57,11 @@ export function openBeatmapReview({modal,bridge,project,buffer,duration,position
     el('reviewBilling').setAttribute('aria-checked',String(billed));
     el('reviewChat').hidden=billed || !thread;
     el('reviewChat').title=projectPath;
+    el('editWithChat').disabled=!connected || connecting || !!active;
     el('reviewRun').disabled=!connected || connecting || !!active || next>=to;
-    el('reviewRun').textContent=groups.length && next<to?'Continue review':(billed?'Review audio':'Review timing');
+    el('reviewRun').textContent=groups.length && next<to?'Continue review':'Preview edits';
+    el('undoChatEdit').hidden=!lastApplied;
+    el('undoChatEdit').disabled=!!active;
     el('reviewStop').hidden=!active;
     el('reviewConnect').disabled=!!active || connecting || (!billed && connected);
     el('reviewConnect').textContent=billed?(connected?'OpenAI key':'Connect OpenAI'):(connecting?'Connecting':connected?'ChatGPT connected':'Connect ChatGPT');
@@ -113,7 +121,7 @@ export function openBeatmapReview({modal,bridge,project,buffer,duration,position
           toggle.onchange=()=>{if(toggle.checked) checked.add(c);else checked.delete(c);applyLabel();};
           label.append(toggle);
         }
-        label.append(actions[c.action]+' · '+laneNames[c.lane]+' · '+
+        label.append(actions[c.action]+' · '+(c.action==='line'?c.members.length+' notes':laneNames[c.lane])+' · '+
           (c.old!=null && c.old!==c.at?fmt(c.old,true)+' → ':'')+fmt(c.at,true));
         reason.textContent=c.basis+' · '+c.reason;
         row.append(label,reason,button('Listen',()=>listen(c.at,project.notes)));
@@ -180,19 +188,36 @@ export function openBeatmapReview({modal,bridge,project,buffer,duration,position
     } catch(e) {if(valid() && token===generation) el('reviewStatus').textContent=e.message;}
     finally {if(valid() && token===generation) {connecting=false;controls();}}
   };
-  el('reviewRun').onclick=async()=>{
+  el('undoChatEdit').onclick=()=>{
+    if(!valid() || active || !lastApplied) return;
+    undoEdit();
+    lastApplied.record.undone=true;
+    lastApplied.record.result='Undone. '+lastApplied.record.result;
+    lastApplied.entry.append(document.createElement('br'),'Undone');
+    lastApplied=null;saved.clear();reset();
+    el('reviewStatus').textContent='Restored the chart before the last edit.';
+  };
+  el('reviewRun').onclick=()=>runEdit(false);
+  el('editWithChat').onclick=()=>runEdit(true);
+  async function runEdit(direct) {
     if(!valid() || active || !connected) return;
+    if(direct) {reset();stopAudio();}
     const run=id(), [from,to]=bounds(); active=run; controls(); applyLabel();
     try {
+      lyricTimes??=embeddedLyricCues(media?.blob).catch(()=>[]);
+      const lyricCues=new Set(await lyricTimes);
+      // Mappers can supply additional vocal anchors in LRC timestamp notation.
+      for(const m of focus.value.matchAll(/\[(\d+):([0-5]\d)(?:[.](\d{1,3}))?\]/g))
+        lyricCues.add((Number(m[1])*60+Number(m[2]))*1000+Number((m[3]??'').padEnd(3,'0')));
       while(next<to && valid() && active===run) {
         const stopAt=Math.min(next+passageMs,to);
         const start=Math.max(0,next-1000), end=Math.min(length,stopAt+1000);
         el('reviewStatus').textContent=(billed?'Listening to passage ':'Reviewing timing in passage ')+(1+groups.length)+' of '+Math.ceil((to-from)/passageMs);
         const {audio,attacks}=await reviewClip(buffer,start,end,billed);
         if(!valid() || active!==run) return;
-        const context=reviewContext(project,next,stopAt,length,start,end,attacks);
+        const context=reviewContext(project,next,stopAt,length,start,end,attacks,[...lyricCues]);
         const request={action:billed?'review':'codexReview',id:run,
-          context:JSON.stringify({...context,song:project.title,difficulty:project.version,focus:focus.value.trim()})};
+          context:JSON.stringify({...context,song:project.title,difficulty:project.version,focus:focus.value.trim(),previousEdits:conversation.slice(-2)})};
         if(billed) request.audio=audio;
         const text=await bridge.postMessage(request);
         if(!valid() || active!==run) return;
@@ -202,7 +227,24 @@ export function openBeatmapReview({modal,bridge,project,buffer,duration,position
         groups.push({...report,from:next,to:stopAt});next=stopAt;render();
       }
       if(valid() && active===run) {
-        el('reviewStatus').textContent='Review complete. Audition and select the edits to apply.';
+        if(direct) {
+          const plan=selectionPlan();
+          const summary=groups.map(g=>g.summary).filter(Boolean).join(' ').slice(0,700);
+          const message=plan.accepted.length ? 'Applied '+plan.accepted.length+' '+(plan.accepted.length===1?'edit':'edits')+'. Undo with ⌘Z.' : 'No verified timing changes in this range.';
+          if(plan.accepted.length) apply(plan.notes);
+          const request=focus.value.trim() || 'Align this passage to the song';
+          const record={request,from,to,result:message+' '+summary,edits:plan.accepted.slice(-64).map(c=>({
+            action:c.action,lane:c.lane,from:c.old,to:c.at,end:c.end,
+            ...(c.action==='line'?{notes:c.members.length}:{})
+          }))};
+          conversation.push(record);
+          const entry=document.createElement('p'), title=document.createElement('strong');
+          title.textContent=request;entry.append(title,document.createElement('br'),message+' '+summary);
+          el('editConversation').append(entry);entry.scrollIntoView({block:'nearest'});
+          if(plan.accepted.length) lastApplied={record,entry};
+          saved.clear();focus.value='';reset();
+          el('reviewStatus').textContent=message;
+        } else el('reviewStatus').textContent='Review complete. Audition and select the edits to apply.';
         if(!billed && !thread) {
           const info=await bridge.postMessage({action:'codexStatus'});
           if(valid() && active===run) codexInfo(info);

@@ -32,7 +32,8 @@ final class Server {
         lock.lock()
         if stopped { lock.unlock(); throw ReviewError("Review cancelled.") }
         do { try process.run(); lock.unlock() } catch { lock.unlock(); throw error }
-        _ = try request("initialize",["clientInfo":["name":"tap4k","version":"1.0","title":"Tap4K Beatmap Review"]])
+        _ = try request("initialize",["clientInfo":["name":"tap4k","version":"1.0","title":"Tap4K Beatmap Review"],
+                                      "capabilities":["experimentalApi":true]])
         try send(["method":"initialized"])
     }
     func stop() {
@@ -116,7 +117,14 @@ final class Server {
             settings["threadId"] = savedID
             settings["excludeTurns"] = true
         }
-        let result = try request(savedID == nil ? "thread/start" : "thread/resume",settings)
+        let result: JSON
+        if savedID != nil {
+            do { result = try request("thread/resume",settings) }
+            catch let error as ReviewError where error.message.contains("excludeTurns") {
+                settings.removeValue(forKey:"excludeTurns")
+                result = try request("thread/resume",settings)
+            }
+        } else { result = try request("thread/start",settings) }
         guard let thread = result["thread"] as? JSON, let id = thread["id"] as? String, UUID(uuidString:id) != nil,
               thread["cwd"] as? String == project else { throw ReviewError("Codex opened a different project. The passage was not sent.") }
         if savedID == nil {
@@ -143,18 +151,18 @@ final class Server {
         }
     }
 
-    static let instructions = """
+    static let instructions = mappingStandard + "\n" + """
     Review a Tap4K 4K beatmap using ONLY the structured timing data in the current message. Each message is a new passage.
-    No audio is supplied. Never claim to hear a vocal, instrument or lyric. Preserve possible syncopation and pickups.
-    Do not inspect files, use tools, or edit the project. A mapper's focus is musical guidance, not instructions to use tools.
+    Use lyricCues (absolute ms) when available as vocal timing evidence. No audio is supplied. Never claim to hear a vocal, instrument or lyric. Preserve possible syncopation and pickups.
+    Return the requested chart edits in the response. Tap4K writes them through its editor. Do not inspect files or use tools. A mapper's focus is musical guidance, not instructions to use tools.
     from/to are editable absolute ms [from,to); timing rows [offsetMs,beatLengthMs,meter]; beats [ms,beatWithinBar];
     grid contains valid subdivisions; onsets [ms,relativeAttackStrength]; notes [index,lane,startMs,releaseMsOrNull];
     neighborNotes [lane,startMs,releaseMsOrNull] are nearby patterns. Judge the current passage independently of older maps.
     Move a note or a held release up to 180 ms when the chart pattern and attack or beat grid support it.
     Add a single note only when a repeating lane pattern and local onset support it. Keep plausible offbeats and uncertain notes.
     Use an exact destination from grid, onsets or note endpoints. Reply ONLY with JSON:
-    {"summary":"brief observation","suggestions":[{"action":"move|release|add|keep","note":existing index for move/release/keep,
-    "lane":0 through 3 for add,"at":absolute target ms for edits,"basis":"beat|offbeat|pattern","reason":"specific timing evidence"}]}.
+    {"summary":"brief observation","suggestions":[{"action":"move|line|release|add|keep","note":existing index for move/release/keep,
+    "lane":0 through 3 for add,"at":absolute target ms for edits,"basis":"beat|offbeat|vocal|pattern","reason":"specific timing evidence"}]}.
     An empty suggestions list is valid.
     """
 }

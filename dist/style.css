@@ -206,3 +206,6 @@ dialog:has(#beatmapReview) {width:min(600px,94vw)}
 .review-change label {font-weight:600}
 .review-change input {margin-right:8px;accent-color:var(--pink)}
 .review-change .btn {margin:5px 6px 0 0;height:27px}
+#reviewFocus {height:auto;min-height:52px;padding:8px 10px;resize:vertical}
+#editConversation {display:grid;gap:8px;max-height:20vh;overflow:auto}
+#editConversation:empty {display:none}
