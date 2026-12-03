@@ -12,7 +12,7 @@ cp macos/Info.plist "$app/Contents/Info.plist"
 export CLANG_MODULE_CACHE_PATH="${TMPDIR:-/tmp}/tap4k-swift-modules"
 bash macos/build-review-service.sh "$app" "$stage" "${TAP4K_CODEX_PROJECT:-$PWD}" app.tap4k.studio.review-service arm64 x86_64
 for arch in arm64 x86_64; do
-  xcrun swiftc -O -swift-version 5 -target "$arch-apple-macos14.0" -module-cache-path "$CLANG_MODULE_CACHE_PATH" macos/{main,PlayerWindow,BeatmapReviewer,CodexConnection,ReviewService,LocalBeatmaps,LocalResources}.swift -o "$stage/$arch"
+  xcrun swiftc -O -swift-version 5 -target "$arch-apple-macos14.0" -module-cache-path "$CLANG_MODULE_CACHE_PATH" macos/{main,Application,PlayerWindow,BeatmapReviewer,CodexConnection,ReviewService,LocalBeatmaps,LocalResources}.swift -o "$stage/$arch"
 done
 xcrun lipo -create "$stage/arm64" "$stage/x86_64" -output "$app/Contents/MacOS/Tap4K"
 xcrun swift -module-cache-path "$CLANG_MODULE_CACHE_PATH" macos/AppIcon.swift "$stage/icon.iconset"

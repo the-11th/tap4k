@@ -15,6 +15,7 @@ import QuartzCore
 
 @MainActor
 class PlayerWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, NSWindowDelegate {
+    var onCloseRequest: (() -> Void)?
     let window: NSWindow
     let web: WKWebView
     let reviewer: BeatmapReviewer
@@ -53,8 +54,20 @@ class PlayerWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDele
         window.setFrameAutosaveName("Tap4K.MainWindow")
     }
 
-    func open() {
+    func reveal() {
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        NSApp.unhide(nil)
         window.makeKeyAndOrderFront(nil)
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard let onCloseRequest else { return true }
+        onCloseRequest()
+        return false
+    }
+
+    func open() {
+        reveal()
         window.makeFirstResponder(web)
         web.load(URLRequest(url: LocalResources.home))
     }
