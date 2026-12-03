@@ -41,7 +41,7 @@ import UniformTypeIdentifiers
             if (try? await player.web.evaluateJavaScript(expression)) as? Bool == true { return }
             try await Task.sleep(nanoseconds: 150_000_000)
         }
-        let status = try? await player.web.evaluateJavaScript("JSON.stringify([document.body.className,document.visibilityState,document.querySelector('#trackTitle')?.textContent,document.querySelector('#toast')?.textContent,document.querySelector('#pauseScreen')?.open,document.querySelector('#preciseTime')?.textContent,document.querySelector('#cover')?.alt,document.querySelector('#coverError')?.textContent,document.querySelector('#dialog')?.open])")
+        let status = try? await player.web.evaluateJavaScript("JSON.stringify([document.body.className,document.visibilityState,document.querySelector('#trackTitle')?.textContent,document.querySelector('#toast')?.textContent,document.querySelector('#pauseScreen')?.open,document.querySelector('#preciseTime')?.textContent,document.querySelector('#cover')?.alt,document.querySelector('#coverError')?.textContent,document.querySelector('#dialog')?.open,document.querySelector('#songDifficulty')?.value,sessionStorage.saveTestKey,document.querySelector('#saveText')?.textContent])")
         throw NSError(domain: "Tap4K test", code: 1, userInfo: [NSLocalizedDescriptionKey: "Timed out: " + expression + " " + String(describing: status)])
     }
     func checkSceneBounds() async throws {
@@ -161,6 +161,68 @@ import UniformTypeIdentifiers
         try await snapshot("gameplay-fps")
         print("Gameplay benchmark:", result ?? "", "display maximum:", player.window.screen?.maximumFramesPerSecond ?? 0)
     }
+    func checkLocalSave() async throws {
+        try await waitFor("document.body.classList.contains('selecting')")
+        _ = try await evaluate("""
+            document.querySelector('#dockEdit').click();document.querySelector('#createDifficulty').click();
+            document.querySelector('#difficultyName').value='Storage recovery';document.querySelector('#saveDifficulty').click();
+            return true;
+            """)
+        try await waitFor("!document.querySelector('#dialog').open && !document.body.classList.contains('selecting')")
+        // Simulate an unavailable WebKit database even after a page reload.
+        let denyStorage = "IDBDatabase.prototype.transaction=function(){throw new DOMException('Storage failure fixture','UnknownError')}"
+        player.web.configuration.userContentController.addUserScript(WKUserScript(source:denyStorage,injectionTime:.atDocumentStart,forMainFrameOnly:true))
+        _ = try await evaluate("""
+            const {restore,playsForSong,savePlay}=await import('./storage.js');
+            await savePlay({id:'sibling-score',songKey:'violet-horizon',score:975000,playedAt:1});
+            const original=await restore('violet-horizon');
+            sessionStorage.original=JSON.stringify(original.chart.p.notes);
+            sessionStorage.bytes=original.media.blob.size;
+            sessionStorage.saveTestKey=(await restore()).chart.p.libraryKey;
+            sessionStorage.scores=JSON.stringify(await playsForSong('violet-horizon'));
+            const grid=document.querySelector('#grid'),r=grid.getBoundingClientRect();
+            document.querySelector('[data-tool="draw"]').click();grid.setPointerCapture=()=>{};
+            for (const type of ['pointerdown','pointerup']) grid.dispatchEvent(new PointerEvent(type,{
+                bubbles:true,button:0,pointerId:32,clientX:r.left+r.width/2+8,clientY:r.top+r.height/2
+            }));
+            delete grid.setPointerCapture;
+
+            """ + denyStorage + """
+            ;document.querySelector('#saveBeatmap').click();return true;
+            """)
+        try await waitFor("document.body.classList.contains('selecting') && document.querySelector('#songDifficulty').value===sessionStorage.saveTestKey")
+        _ = try await evaluate("window.beforeSaveReload=true;return true")
+        player.web.reload()
+        try await waitFor("!window.beforeSaveReload && document.body.classList.contains('selecting') && document.querySelector('#songDifficulty').value===sessionStorage.saveTestKey")
+        _ = try await evaluate("""
+            const {restore}=await import('./storage.js'), data=await restore(sessionStorage.saveTestKey);
+            if(data.chart.p.notes.length!==1 || data.chart.p.version!=='Storage recovery' || data.media.blob.size!==Number(sessionStorage.bytes)) throw Error('Native save did not survive restart');
+            document.querySelector('#dockEdit').click();document.querySelector('#songEdit').click();return true;
+            """)
+        try await waitFor("!document.body.classList.contains('selecting') && !document.querySelector('#saveBeatmap').hidden")
+        player.web.configuration.userContentController.removeAllUserScripts()
+        _ = try await evaluate("window.beforeSaveReload=true;return true")
+        player.web.reload()
+        try await waitFor("!window.beforeSaveReload && document.body.classList.contains('selecting')")
+        _ = try await evaluate("""
+            const picker=document.querySelector('#songDifficulty');
+            document.querySelector('#dockEdit').click();picker.value=sessionStorage.saveTestKey;picker.dispatchEvent(new Event('change'));
+            document.querySelector('#songEdit').click();return true;
+            """)
+        try await waitFor("!document.body.classList.contains('selecting') && !document.querySelector('#saveBeatmap').hidden")
+        _ = try await evaluate("document.querySelector('#saveBeatmap').click();return true")
+        try await waitFor("document.body.classList.contains('selecting')")
+        _ = try await evaluate("""
+            const {restore,playsForSong}=await import('./storage.js');
+            const {localCatalog}=await import('./local-beatmaps.js');
+            if((await localCatalog()).has(sessionStorage.saveTestKey) || (await restore(sessionStorage.saveTestKey)).chart.p.notes.length!==1)
+                throw Error('Could not recover to the primary library');
+            if(JSON.stringify((await restore('violet-horizon')).chart.p.notes)!==sessionStorage.original ||
+                JSON.stringify(await playsForSong('violet-horizon'))!==sessionStorage.scores) throw Error('Sibling or scores changed');
+            return true;
+            """)
+        print("Verified forced storage failure, save and return, offline restart, recovery and sibling isolation.")
+    }
     func run() async throws {
         let store = WKWebsiteDataStore(forIdentifier: UUID())
         // All network requests from this test store go to an unavailable proxy.
@@ -195,6 +257,7 @@ import UniformTypeIdentifiers
         player.open()
         NSApp.activate(ignoringOtherApps: true)
         try await waitFor("document.querySelector('#saveText')?.textContent === 'Saved locally'")
+        if ProcessInfo.processInfo.environment["TAP4K_TEST_LOCAL_SAVE"] == "1" { try await checkLocalSave();return }
         if testReview { try await checkBeatmapReview(); return }
         if benchmark {
             try await benchmarkPlayback(fullScreen: testFullScreen)
