@@ -1358,6 +1358,49 @@ import UniformTypeIdentifiers
         try await waitFor("document.querySelector('#bestScore').textContent==='222'")
         _ = try await evaluate("""
             document.querySelector('#dockEdit').click();
+            document.querySelector('#duplicateDifficulty').click();
+            if(document.querySelector('#difficultyName').value!=='Normal (copy)') throw Error('Duplicate used the wrong source');
+            document.querySelector('#difficultyName').value='Encore';
+            document.querySelector('#saveDifficulty').click();return true;
+            """)
+        try await waitFor("!document.body.classList.contains('selecting') && !document.querySelector('#dialog').open")
+        _ = try await evaluate("""
+            const {restore,playsForSong,savePlay}=await import('./storage.js');
+            const copy=(await restore()).chart.p, source=(await restore('tidal-glass')).chart.p;
+            window.copyKey=copy.libraryKey;
+            if(copy.songId!=='tidal-glass' || copy.libraryKey===source.libraryKey || copy.version!=='Encore' ||
+               !source.notes.some(note=>note.end!=null) || (await playsForSong(copy.libraryKey)).length ||
+               ['notes','points','inherited','od'].some(k=>JSON.stringify(copy[k])!==JSON.stringify(source[k])))
+                throw Error('Duplicate lost chart data, reused a chart key, or inherited scores');
+            const {geometry}=await import('./render.js');
+            const grid=document.querySelector('#grid'), r=grid.getBoundingClientRect();
+            const g=geometry(grid,{p:copy,desktop:true,prefs:{speed:1,rate:1,sv:true}},0);
+            const first=copy.notes.find(note=>note.t===0);
+            document.querySelector('[data-tool="erase"]').click();
+            grid.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,
+                clientX:r.left+g.left+(first.lane+.5)*g.col,clientY:r.top+g.y(0)}));
+            await window.tap4kSaveBeforeQuit();
+            if((await restore()).chart.p.notes.length!==source.notes.length-1 ||
+               JSON.stringify((await restore('tidal-glass')).chart.p.notes)!==JSON.stringify(source.notes))
+                throw Error('Editing a duplicate failed to isolate its notes');
+            await savePlay({id:'copy-score',songKey:copy.libraryKey,playedAt:3,score:444});
+            document.querySelector('#dockSongs').click();return true;
+            """)
+        try await waitFor("document.querySelector('#bestScore').textContent==='444'")
+        _ = try await evaluate("""
+            const picker=document.querySelector('#songDifficulty');
+            picker.value='tidal-glass';picker.dispatchEvent(new Event('change'));return true;
+            """)
+        try await waitFor("document.querySelector('#bestScore').textContent==='222'")
+        _ = try await evaluate("""
+            const picker=document.querySelector('#songDifficulty');
+            picker.value=window.copyKey;picker.dispatchEvent(new Event('change'));
+            document.querySelector('#deleteDifficulty').click();document.querySelector('#confirmDeleteSong').click();return true;
+            """)
+        try await waitFor("!document.querySelector('#dialog').open && document.querySelector('#songDifficulty').options.length===2")
+        _ = try await evaluate("""
+            const picker=document.querySelector('#songDifficulty');
+            picker.value='tidal-glass';picker.dispatchEvent(new Event('change'));
             document.querySelector('#deleteSong').click();document.querySelector('#cancelDeleteSong').click();
             if(document.querySelector('#songDifficulty').options.length!==2)throw Error('Cancel removed a difficulty');
             document.querySelector('#deleteDifficulty').click();
@@ -1408,7 +1451,7 @@ import UniformTypeIdentifiers
         player.web.reload()
         try await waitFor("!window.beforeLibraryReload && document.body.classList.contains('selecting') && document.querySelector('#selectVersion').textContent==='No beatmaps'")
         _ = try await evaluate("""
-            if(!document.querySelector('#songPlay').disabled || !document.querySelector('#songEdit').disabled ||
+            if(!document.querySelector('#songPlay').disabled || !document.querySelector('#songEdit').disabled || !document.querySelector('#duplicateDifficulty').hidden ||
                document.querySelector('#selectTitle').textContent!=='Tidal Glass Reprise')
                 throw Error('Unmapped song lost its identity or offers a deleted chart');
             document.querySelector('#dockEdit').click();document.querySelector('#createDifficulty').click();

@@ -2446,23 +2446,36 @@ function selectedSongGroup() {
   if (entry) return library.groups.get(entry.songId || entry.key);
 }
 
-$('createDifficulty').onclick = () => {
+function createDifficulty(duplicate) {
   const charts = selectedSongGroup();
   if (!charts) return;
   const key = library.selected, source = charts.find(chart => chart.key === key);
-  modal('New beatmap', '<form id="newDifficultyForm">' +
-      field('Difficulty name','difficultyName','','text','required maxlength="100"') +
-      '<p>Start with an empty 4K chart using ' + (source.songOnly ? 'the song’s audio and timing points' :
-          'the audio and timing points from ' + esc(source.version)) + '.</p><p id="difficultyError" role="alert" hidden></p><div class="cover-actions">' +
+  if (duplicate && source.songOnly) return;
+  const names = new Set(charts.map(chart => chart.version.toLowerCase()));
+  let suggested = '';
+  if (duplicate) {
+    for (let i = 1; ; i++) {
+      const suffix = i === 1 ? ' (copy)' : ' (copy ' + i + ')';
+      suggested = source.version.slice(0,100-suffix.length).trimEnd() + suffix;
+      if (!names.has(suggested.toLowerCase())) break;
+    }
+  }
+  const description = duplicate ? 'Copy the notes and timing from ' + esc(source.version) + '. The new difficulty starts with no scores.' :
+      'Start with an empty 4K chart using ' + (source.songOnly ? 'the song’s audio and timing points' :
+          'the audio and timing points from ' + esc(source.version)) + '.';
+  modal(duplicate ? 'Duplicate beatmap' : 'New beatmap', '<form id="newDifficultyForm">' +
+      field('Difficulty name','difficultyName',suggested,'text','required maxlength="100"') +
+      '<p>' + description + '</p><p id="difficultyError" role="alert" hidden></p><div class="cover-actions">' +
       '<button type="button" class="btn" id="cancelDifficulty">Cancel</button>' +
-      '<button class="btn bright" type="submit" id="saveDifficulty">Create beatmap</button></div></form>');
+      '<button class="btn bright" type="submit" id="saveDifficulty">' + (duplicate ? 'Duplicate beatmap' : 'Create beatmap') + '</button></div></form>');
   $('difficultyName').focus();
+  if (duplicate) $('difficultyName').select();
   $('cancelDifficulty').onclick = () => dialog.close();
   $('newDifficultyForm').onsubmit = async event => {
     event.preventDefault();
     if (busy) return;
     const name = $('difficultyName').value.trim(), error = $('difficultyError');
-    if (!name || charts.some(chart => chart.version.toLowerCase() === name.toLowerCase())) {
+    if (!name || names.has(name.toLowerCase())) {
       error.hidden = false;
       error.textContent = name ? 'A beatmap with that difficulty name already exists.' : 'Enter a difficulty name.';
       return;
@@ -2478,7 +2491,10 @@ $('createDifficulty').onclick = () => {
             songSummary(songId,track.p,track.b.duration*1000,track.m.artwork || bundledSongs.get(songId)?.artwork),false);
       }
       const p = structuredClone(track.p);
-      p.libraryKey = id(); p.songId = songId; p.version = name; p.notes = [];
+      p.libraryKey = id();
+      p.songId = songId;
+      p.version = name;
+      if (!duplicate) p.notes = [];
       delete p.demo;
       delete p.songOnly;
       if (p.sections?.Metadata) p.sections.Metadata = p.sections.Metadata.filter(line => !/^BeatmapID\s*:/i.test(line));
@@ -2494,7 +2510,9 @@ $('createDifficulty').onclick = () => {
       error.hidden = false; error.textContent = e?.message || 'Could not create this beatmap.';
     } finally { busy = false; button.disabled = false; }
   };
-};
+}
+$('createDifficulty').onclick = () => createDifficulty(false);
+$('duplicateDifficulty').onclick = () => createDifficulty(true);
 
 function confirmLibraryDeletion(wholeSong) {
   const charts = selectedSongGroup();

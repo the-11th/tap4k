@@ -168,6 +168,7 @@ export class SongSelect {
     $('selectNotes').textContent = song.notes + ' notes';
     $('songPlay').disabled = song.notes === 0;
     $('songEdit').disabled = !!song.songOnly;
+    $('duplicateDifficulty').hidden = !!song.songOnly;
     $('deleteDifficulty').hidden = !!song.songOnly;
   }
 
