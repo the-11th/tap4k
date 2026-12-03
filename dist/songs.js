@@ -10,7 +10,7 @@ const tracks = [
 export function songSummary(key, p, duration, artwork, stars = maniaStars(p.notes)) {
   const tempos = p.points.map(point => Math.round(60000 / point.beat));
   const min = Math.min(...tempos), max = Math.max(...tempos);
-  return {key, title:p.title, artist:p.artist, version:p.version, creator:p.creator,
+  return {key, songId:p.songId || key, title:p.title, artist:p.artist, version:p.version, creator:p.creator,
           tempo:min === max ? String(min) : min + '–' + max, duration,
           notes:p.notes.length, stars, holds:p.notes.filter(n => n.end != null).length, artwork};
 }

@@ -60,10 +60,29 @@ export async function restore(key) {
     if (!active.result) return chart.result ? {chart: chart.result, media: media.result} : null;
     key = active.result;
   }
-  const tx = database.transaction(['charts', 'media']);
-  const chart = tx.objectStore('charts').get(key), media = tx.objectStore('media').get(key);
+  const tx = database.transaction(['charts', 'media', 'songs']);
+  const chart = tx.objectStore('charts').get(key);
+  let media, song;
+  chart.onsuccess = () => {
+    if (!chart.result) return;
+    const songId = chart.result.p.songId || key;
+    media = tx.objectStore('media').get(songId);
+    song = tx.objectStore('songs').get(songId);
+  };
   await completion(tx);
-  return chart.result ? {chart: chart.result, media: media.result} : null;
+  if (!chart.result) return null;
+  const p = chart.result.p;
+  if (song.result) {
+    if (song.result.title !== p.title && p.sections?.Metadata)
+      p.sections.Metadata = p.sections.Metadata.map(line => /^TitleUnicode\s*:/.test(line) ? 'TitleUnicode:'+song.result.title : line);
+    p.title = song.result.title;
+    p.artist = song.result.artist;
+  }
+  if (media.result?.coverFile) {
+    p.sections ??= {};
+    p.sections.Events = ['0,0,"'+media.result.coverFile+'",0,0', ...(p.sections.Events || []).filter(line => !/^\s*(?:0|Background)\s*,/i.test(line))];
+  }
+  return {chart:chart.result, media:media.result};
 }
 export async function listSongs() {
   const database = await db();
@@ -82,18 +101,64 @@ export async function listSongs() {
     }
   };
   await completion(tx);
-  return entries.result;
+  const byKey = new Map(entries.result.map(entry => [entry.key,entry]));
+  return entries.result.map(entry => {
+    const root = byKey.get(entry.songId);
+    return root && root !== entry ? {...entry,title:root.title,artist:root.artist,artwork:root.artwork} : entry;
+  });
 }
 export async function persist(chart, media, summary, makeActive = true) {
   const tx = (await db()).transaction(['studio', 'charts', 'media', 'songs'], 'readwrite');
   const studio = tx.objectStore('studio');
-  tx.objectStore('charts').put(chart, summary.key);
-  tx.objectStore('songs').put(summary, summary.key);
-  if (media !== undefined) tx.objectStore('media').put(media, summary.key);
-  if (makeActive) studio.put(summary.key, 'active');
-  // Retire the single-session storage only when its replacement transaction commits.
-  studio.delete('chart');
-  studio.delete('media');
+  const songs = tx.objectStore('songs'), songId = chart.p.songId || summary.key;
+  const removed = studio.get('deletedSongs');
+  removed.onsuccess = () => {
+    if (removed.result?.includes(songId)) { tx.abort(); return; }
+    tx.objectStore('charts').put(chart, summary.key);
+    songs.put(songId === summary.key ? summary : {...summary,artwork:undefined}, summary.key);
+    if (songId !== summary.key) {
+      const root = songs.get(songId);
+      root.onsuccess = () => {
+        if (!root.result) { tx.abort(); return; }
+        songs.put({...root.result, title:summary.title, artist:summary.artist,
+                   artwork:summary.artwork}, songId);
+      };
+    }
+    if (media !== undefined) tx.objectStore('media').put(media, songId);
+    if (makeActive) studio.put(summary.key, 'active');
+    studio.delete('chart');
+    studio.delete('media');
+  };
+  await completion(tx);
+}
+
+export async function deletedSongs() {
+  const tx = (await db()).transaction('studio');
+  const request = tx.objectStore('studio').get('deletedSongs');
+  await completion(tx);
+  return request.result || [];
+}
+
+export async function deleteSong(songId) {
+  const tx = (await db()).transaction(['songs','charts','media','plays','studio'], 'readwrite');
+  const songs = tx.objectStore('songs'), studio = tx.objectStore('studio');
+  const entries = songs.getAll(), removed = studio.get('deletedSongs');
+  removed.onsuccess = () => studio.put([...new Set([...(removed.result || []),songId])], 'deletedSongs');
+  entries.onsuccess = () => {
+    const keys = new Set([songId, ...entries.result.filter(s => (s.songId || s.key) === songId).map(s => s.key)]);
+    for (const key of keys) {
+      songs.delete(key);
+      tx.objectStore('charts').delete(key);
+      const scores = tx.objectStore('plays').index('song').openCursor(key);
+      scores.onsuccess = () => {
+        const cursor = scores.result;
+        if (cursor) {cursor.delete(); cursor.continue();}
+      };
+    }
+    tx.objectStore('media').delete(songId);
+    const active = studio.get('active');
+    active.onsuccess = () => {if (keys.has(active.result)) studio.delete('active');};
+  };
   await completion(tx);
 }
 

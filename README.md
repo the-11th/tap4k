@@ -13,6 +13,8 @@ During gameplay, press **Esc** to freeze the song and open the pause menu. **Res
 5. Return to **Song select**, choose **Play**, and press Enter on the chart. Press and release holds at the judgement line. Six timing grades, accuracy, combo and a million-point practice score track the run. Settings include three note skins, scroll speed, playback rate, mirrored lanes, one-bar count-in, six hitsound kits, two volume controls, a held note threshold and universal offset.
 6. **Export** downloads an .osz package with the song and chart, or a standalone .osu chart. New packages can include the selected hitsound. Export to back up your work before clearing app data.
 
+In **Edit mode**, select a song and choose **New beatmap** to name another difficulty. It opens as an empty chart with the selected beatmap’s timing points. Difficulties share the audio and cover and keep their own notes and local scores. Use the **Difficulty** selector under the artwork to switch charts. **Delete song…** asks for confirmation before removing the song, all its difficulties, and their scores from this library.
+
 ## Universal offset
 
 In **Settings → Audio**, choose **Calibrate**, listen to two beats, then tap along for eight clicks. Apply the suggested offset or enter a value in milliseconds. Positive values delay the soundtrack, metronome, and hitsounds against the judgement line. Negative values advance the soundtrack and scheduled hitsounds. A live tap can sound as soon as its key reaches the audio engine. Calibration uses the same selected hitsound as gameplay. The offset applies across beatmaps at every playback rate. [osu! universal offset](https://osu.ppy.sh/wiki/en/Offset/Universal_offset)

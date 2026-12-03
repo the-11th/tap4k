@@ -1288,6 +1288,7 @@ import UniformTypeIdentifiers
             if(chart.p.title!=='Tidal Glass' || !media.artwork || !media.coverFile) throw Error('Editor metadata did not persist');
             const archived=new JSZip();
             archived.file('Set/tap4k-cover.jpg','shared artwork');archived.file('Set/Other.osu','sibling difficulty');
+            archived.file('Set/Edit.osu','original difficulty');
             const m={...media,archive:await archived.generateAsync({type:'blob'}),chartPath:'Set/Edit.osu',coverFile:undefined};
             m.coverFile=await editedCoverName(m,media.artwork);
             if(m.coverFile!=='tap4k-cover-2.jpg') throw Error('Expected a unique cover name');
@@ -1297,8 +1298,94 @@ import UniformTypeIdentifiers
             if(!zip.file('Set/'+m.coverFile) || (await zip.file('Set/tap4k-cover.jpg').async('string'))!=='shared artwork' ||
                (await zip.file('Set/Other.osu').async('string'))!=='sibling difficulty' ||
                !(await zip.file('Set/Edit.osu').async('string')).includes('Title:Tidal Glass')) throw Error('Metadata export failed');
+            const added=await JSZip.loadAsync(await packageMap({...p,songId:'tidal-glass',version:'Encore'},m));
+            if(await added.file('Set/Edit.osu').async('string')!=='original difficulty' ||
+                !(await added.file('Set/Tap4K - Tidal Glass [Encore].osu').async('string')).includes('Version:Encore'))
+                throw Error('Exporting a new difficulty overwrote the archived chart');
             return true;
             """)
+        // Use only the isolated test library for destructive workflows.
+        _ = try await evaluate("document.querySelector('#resultSongs').click();return true")
+        try await waitFor("document.body.classList.contains('selecting')")
+        _ = try await evaluate("""
+            document.querySelector('#dockEdit').click();
+            document.querySelector('.song-row[data-key="tidal-glass"]').click();
+            document.querySelector('#createDifficulty').click();
+            document.querySelector('#difficultyName').value='Normal';
+            document.querySelector('#saveDifficulty').click();
+            if(document.querySelector('#difficultyError').hidden) throw Error('Duplicate difficulty allowed');
+            document.querySelector('#difficultyName').value='Challenge';
+            document.querySelector('#saveDifficulty').click();return true;
+            """)
+        try await waitFor("!document.body.classList.contains('selecting') && !document.querySelector('#dialog').open")
+        _ = try await evaluate("document.querySelector('#editorTitleEdit').click();document.querySelector('#newTitle').value='Tidal Glass Reprise';document.querySelector('#saveTitle').click();return true")
+        try await waitFor("!document.querySelector('#dialog').open && document.querySelector('#trackTitle').textContent==='Tidal Glass Reprise'")
+        _ = try await evaluate("""
+            const {restore,savePlay}=await import('./storage.js');
+            const variant=await restore(), base=await restore('tidal-glass');
+            if(base.chart.p.title!=='Tidal Glass Reprise') throw Error('Renaming the song did not update the original beatmap');
+            if(variant.chart.p.songId!=='tidal-glass' || variant.chart.p.version!=='Challenge' ||
+               variant.chart.p.notes.length || !base.chart.p.notes.length ||
+               JSON.stringify(variant.chart.p.points)!==JSON.stringify(base.chart.p.points) ||
+               variant.media.blob.size!==base.media.blob.size || !variant.media.artwork)
+                throw Error('Difficulty did not share the source audio, timing, and cover');
+            const grid=document.querySelector('#grid'), rect=grid.getBoundingClientRect();
+            document.querySelector('[data-tool="draw"]').click();
+            grid.setPointerCapture=()=>{};
+            for (const type of ['pointerdown','pointerup']) grid.dispatchEvent(new PointerEvent(type,{
+                bubbles:true,button:0,pointerId:32,clientX:rect.left+rect.width/2+8,clientY:rect.top+rect.height/2
+            }));
+            delete grid.setPointerCapture;
+            await window.tap4kSaveBeforeQuit();
+            if((await restore()).chart.p.notes.length!==1 || (await restore('tidal-glass')).chart.p.notes.length!==base.chart.p.notes.length)
+                throw Error('Editing the new beatmap changed its source');
+            await savePlay({id:'variant-play',songKey:variant.chart.p.libraryKey,playedAt:1,score:777});
+            await savePlay({id:'base-play',songKey:'tidal-glass',playedAt:1,score:222});
+            document.querySelector('#dockSongs').click();return true;
+            """)
+        try await waitFor("document.querySelector('#bestScore').textContent==='777' && document.body.classList.contains('selecting')")
+        _ = try await evaluate("window.beforeLibraryReload=true;return true")
+        player.web.reload()
+        try await waitFor("!window.beforeLibraryReload && document.body.classList.contains('selecting') && document.querySelector('#bestScore').textContent==='777'")
+        _ = try await evaluate("""
+            const picker=document.querySelector('#songDifficulty');
+            if(picker.options.length!==2 || document.querySelectorAll('.song-row strong[aria-label="Tidal Glass Reprise"]').length!==1)
+                throw Error('Beatmaps did not stay grouped after relaunch');
+            window.variantKey=picker.value;
+            picker.value='tidal-glass';picker.dispatchEvent(new Event('change'));
+            return true;
+            """)
+        try await waitFor("document.querySelector('#bestScore').textContent==='222'")
+        _ = try await evaluate("""
+            document.querySelector('#dockEdit').click();
+            document.querySelector('#deleteSong').click();document.querySelector('#cancelDeleteSong').click();
+            if(document.querySelector('#songDifficulty').options.length!==2)throw Error('Cancel removed a difficulty');
+            document.querySelector('#deleteSong').click();
+            document.querySelector('#confirmDeleteSong').click();return true;
+            """)
+        try await waitFor("!document.querySelector('#dialog').open && !document.querySelector('.song-row[data-key=tidal-glass]')")
+        _ = try await evaluate("""
+            const {restore,playsForSong}=await import('./storage.js');
+            if(await restore(window.variantKey) || await restore('tidal-glass') ||
+               (await playsForSong(window.variantKey)).length || (await playsForSong('tidal-glass')).length ||
+               !await restore('violet-horizon')) throw Error('Song deletion did not remove exactly the selected song and its scores');
+            return true;
+            """)
+        _ = try await evaluate("window.beforeLibraryReload=true;return true")
+        player.web.reload()
+        try await waitFor("!window.beforeLibraryReload && document.body.classList.contains('selecting') && !document.querySelector('.song-row[data-key=tidal-glass]')")
+        _ = try await evaluate("""
+            const {deleteSong,listSongs}=await import('./storage.js');
+            for(const song of [...await listSongs(),{key:'afterburn'},{key:'violet-horizon'}])
+                await deleteSong(song.songId || song.key);
+            return true;
+            """)
+        _ = try await evaluate("window.beforeLibraryReload=true;return true")
+        player.web.reload()
+        try await waitFor("!window.beforeLibraryReload && document.body.classList.contains('selecting') && document.querySelector('#songList').children.length===0 && !document.querySelector('#songEmpty').hidden")
+        _ = try await evaluate("document.querySelector('#dockEdit').click();document.querySelector('#songImport').click();return true")
+        try await waitFor("!!document.querySelector('#pickAudio')")
+        print("Verified creating independent difficulties, shared song media, per-chart scores, confirmed deletion, and empty-library restart.")
         if testFullScreen {
             try await toggleFullScreen(entering: false)
             try await checkSceneBounds()

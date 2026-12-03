@@ -18,7 +18,7 @@ import {maniaStars, sectionDifficulty} from './difficulty.js';
 import {setSongTitle} from './song-title.js';
 import {SongSelect} from './library.js';
 import {bundledSongs, songSummary, waveformPeaks} from './songs.js';
-import {nativeStudio, preferenceKey, restore, persist, listSongs, savePlay, playsForSong} from './storage.js';
+import {nativeStudio, preferenceKey, restore, persist, listSongs, deletedSongs, deleteSong, savePlay, playsForSong} from './storage.js';
 import {stageImport, editedCoverName, packageMap, download, safeName} from './io.js';
 const $ = id => document.getElementById(id), grid = $('grid'), wave = $('wave'),
       dialog = $('dialog');
@@ -197,9 +197,10 @@ function refresh() {
   setSongTitle($('trackTitle'),s.p.title);
   if (desktop) updateDesktopScene(practice);
   $('artist').textContent = s.p.artist;
-  if (!s.running && s.mode === 'practice' && !library?.visible) {
-    $('difficulty').textContent = currentRating().toFixed(2) + ' ★';
-  } else if (!practice) $('difficulty').textContent = '';
+  const grouped = s.p.songId || library?.groups?.get(s.p.libraryKey)?.length > 1;
+  if (!s.running && practice && !library?.visible) {
+    $('difficulty').textContent = (grouped ? s.p.version + ' · ' : '') + currentRating().toFixed(2) + ' ★';
+  } else if (!practice) $('difficulty').textContent = grouped ? s.p.version : '';
   $('wEnd').textContent = fmt(s.duration);
   $('pointNav').replaceChildren(...s.p.points.map((p, i) => {
     const b = document.createElement('button');
@@ -228,7 +229,7 @@ function refresh() {
   $('hud').hidden = !practice;
   $('errorMeter').hidden = !practice || !prefs.showErrorMeter;
   document.body.classList.toggle('keep-meter-space', prefs.showErrorMeter);
-  $('editorTrim').hidden = !media || !!media.archive || !!media.chartPath || bundledSongs.has(s.p.libraryKey);
+  $('editorTrim').hidden = !media || !!media.archive || !!media.chartPath || bundledSongs.has(s.p.songId || s.p.libraryKey);
   updateSectionControls();
   $('toolset').hidden = practice;
   $('record').hidden = practice;
@@ -304,6 +305,7 @@ function revert(from, to) {
   refresh()
 }
 function schedule(withMedia = false) {
+  if (!media) return;
   mediaDirty ||= withMedia;
   $('saveText').textContent = 'Saving…';
   const version = ++saveRev;
@@ -316,7 +318,7 @@ function flush(version = saveRev) {
   const p = structuredClone(s.p);
   delete p._velocity;
   const key = p.libraryKey;
-  const summary = songSummary(key, p, s.duration, media.artwork || bundledSongs.get(key)?.artwork, currentRating());
+  const summary = songSummary(key, p, s.duration, media.artwork || bundledSongs.get(p.songId || key)?.artwork, currentRating());
   const chart = {version: 1, p, pos: now(), mode: s.mode, peaks: s.peaks}, m = mediaDirty ? media : undefined;
   mediaDirty = false;
   saveChain = saveChain.catch(() => {})
@@ -347,7 +349,7 @@ async function prepareAssets(m, p) {
       m.artwork = await new Promise(resolve => canvas.toBlob(resolve,'image/jpeg',.78));
     } catch {}
   }
-  $('cover').src = assets.cover || bundledSongs.get(p.libraryKey)?.artwork ||
+  $('cover').src = assets.cover || bundledSongs.get(p.songId || p.libraryKey)?.artwork ||
       (p.demo ? './assets/cover.svg' : './assets/unmapped-cover.svg');
   $('cover').alt = assets.cover ? 'Beatmap artwork' : 'Track artwork';
 }
@@ -1944,7 +1946,8 @@ function activeDetails() {
 async function editSelectedSong(open) {
   const key = library?.selected;
   if (busy || !library?.visible || s.mode !== 'edit' || !key) return;
-  if (key === s.p.libraryKey) { open(activeDetails()); return; }
+  const selected = library.entries.find(entry => entry.key === key);
+  if (media && (selected.songId || key) === (s.p.songId || s.p.libraryKey)) { open(activeDetails()); return; }
   busy = true;
   stopSongPreview();
   try {
@@ -1970,7 +1973,7 @@ async function saveSongDetails(details, changes, mediaChanges, artLabel) {
   if (chart) {
     const song = library.entries.find(entry => entry.key === key);
     const next = {...p,...changes}, nextMedia = {...m,...mediaChanges};
-    const summary = songSummary(key,next,song.duration,nextMedia.artwork || bundledSongs.get(key)?.artwork);
+    const summary = songSummary(key,next,song.duration,nextMedia.artwork || bundledSongs.get(p.songId || key)?.artwork);
     await persist({...chart,p:next}, mediaChanges || details.needsMedia ? nextMedia : undefined,summary,false);
   } else {
     Object.assign(p,changes);
@@ -2057,7 +2060,7 @@ function chooseSongCover(details = activeDetails()) {
       });
     } catch (error) { if (picked(request)) showError(error) }
   }
-  const bundledArt = bundledSongs.get(project.libraryKey)?.artwork;
+  const bundledArt = bundledSongs.get(project.songId || project.libraryKey)?.artwork;
   $('adjustCover').hidden = !(target.artwork instanceof Blob) && !bundledArt;
   $('adjustCover').onclick = () => frameCover(currentCoverSource(target,project,bundledArt),
       target.coverEdit?.name || 'Song cover', target.coverEdit?.framing || {full:true});
@@ -2428,11 +2431,103 @@ async function showSongSelect() {
   busy=true;
   try {
     await saveCurrentSong();
-    library.show(await listSongs(),s.p.libraryKey);
+    await reloadLibrary(s.p.libraryKey);
     document.title='Song select · Tap4K';
   } catch(e) { msg(e.message) }
   finally { busy=false; refresh() }
 }
+async function reloadLibrary(selected) {
+  const [entries, removed] = await Promise.all([listSongs(), deletedSongs()]);
+  library.show(entries, selected, removed);
+}
+function selectedSongGroup() {
+  if (busy || !library?.visible || s.mode !== 'edit') return;
+  const entry = library.entries.find(song => song.key === library.selected);
+  if (entry) return library.groups.get(entry.songId || entry.key);
+}
+
+$('createDifficulty').onclick = () => {
+  const charts = selectedSongGroup();
+  if (!charts) return;
+  const key = library.selected, source = charts.find(chart => chart.key === key);
+  modal('New beatmap', '<form id="newDifficultyForm">' +
+      field('Difficulty name','difficultyName','','text','required maxlength="100"') +
+      '<p>Start with an empty 4K chart using the audio and timing points from ' + esc(source.version) +
+      '.</p><p id="difficultyError" role="alert" hidden></p><div class="cover-actions">' +
+      '<button type="button" class="btn" id="cancelDifficulty">Cancel</button>' +
+      '<button class="btn bright" type="submit" id="saveDifficulty">Create beatmap</button></div></form>');
+  $('difficultyName').focus();
+  $('cancelDifficulty').onclick = () => dialog.close();
+  $('newDifficultyForm').onsubmit = async event => {
+    event.preventDefault();
+    if (busy) return;
+    const name = $('difficultyName').value.trim(), error = $('difficultyError');
+    if (!name || charts.some(chart => chart.version.toLowerCase() === name.toLowerCase())) {
+      error.hidden = false;
+      error.textContent = name ? 'A beatmap with that difficulty name already exists.' : 'Enter a difficulty name.';
+      return;
+    }
+    busy = true;
+    const button = $('saveDifficulty');
+    button.disabled = true;
+    try {
+      await saveCurrentSong();
+      const track = await readSong(key), songId = source.songId || key;
+      if (!(await restore(songId))) {
+        await persist({version:1,p:track.p,pos:track.pos,peaks:track.peaks,mode:'edit'},track.m,
+            songSummary(songId,track.p,track.b.duration*1000,track.m.artwork || bundledSongs.get(songId)?.artwork),false);
+      }
+      const p = structuredClone(track.p);
+      p.libraryKey = id(); p.songId = songId; p.version = name; p.notes = [];
+      delete p.demo;
+      if (p.sections?.Metadata) p.sections.Metadata = p.sections.Metadata.filter(line => !/^BeatmapID\s*:/i.test(line));
+      if (p.sections) delete p.sections.HitObjects;
+      await prepareAssets(track.m,p);
+      await persist({version:1,p,pos:0,mode:'edit',peaks:track.peaks},undefined,
+          songSummary(p.libraryKey,p,track.b.duration*1000,track.m.artwork || bundledSongs.get(songId)?.artwork));
+      dialog.close();
+      library.hide();
+      setProject(p,track.m,track.b,track.peaks,0,'edit');
+      $('saveText').textContent = 'Saved locally';
+    } catch (e) {
+      error.hidden = false; error.textContent = e?.message || 'Could not create this beatmap.';
+    } finally { busy = false; button.disabled = false; }
+  };
+};
+
+$('deleteSong').onclick = () => {
+  const charts = selectedSongGroup();
+  if (!charts) return;
+  const songId = charts[0].songId || charts[0].key;
+  modal('Delete song?', '<p>Remove <strong>' + esc(charts[0].title) + '</strong> from your library? This deletes ' +
+      (charts.length === 1 ? 'its beatmap' : 'all ' + charts.length + ' beatmaps') +
+      ' and their local scores. This cannot be undone.</p><div class="cover-actions">' +
+      '<button class="btn" id="cancelDeleteSong">Cancel</button><button class="btn bright" id="confirmDeleteSong">Delete song</button></div>');
+  $('cancelDeleteSong').focus();
+  $('cancelDeleteSong').onclick = () => dialog.close();
+  $('confirmDeleteSong').onclick = async () => {
+    if (busy) return;
+    busy = true;
+    const button = $('confirmDeleteSong');
+    button.disabled = true;
+    try {
+      await saveCurrentSong();
+      await pendingPlay;
+      await deleteSong(songId);
+      if (songId === (s.p.songId || s.p.libraryKey)) {
+        clearTimeout(saveTimer);
+        buffer = media = null;
+        mediaDirty = false;
+        if (assets.cover) URL.revokeObjectURL(assets.cover);
+        assets = {samples:new Map()};
+      }
+      dialog.close();
+      await reloadLibrary();
+      msg('Song deleted.');
+    } catch (e) { msg(e?.message || 'Could not delete this song.'); }
+    finally { busy = false; button.disabled = false; }
+  };
+};
 async function readSong(key) {
   if(key===s.p.libraryKey && buffer) return {p:s.p,m:media,b:buffer,peaks:s.peaks,pos:s.pos};
   const saved=await restore(key);
@@ -2444,8 +2539,9 @@ async function readSong(key) {
     if(!response.ok) throw Error('Song audio could not be opened.');
     m={blob:await response.blob(),archive:null,chartPath:null};
   }
-  const b=await audio().ctx.decodeAudioData(await m.blob.arrayBuffer());
   const p=saved?.chart.p || structuredClone(entry.p);
+  const sameAudio = buffer && (p.songId || key) === (s.p.songId || s.p.libraryKey);
+  const b = sameAudio ? buffer : await audio().ctx.decodeAudioData(await m.blob.arrayBuffer());
   p.libraryKey=key;
   return {p,m,b,peaks:saved?.chart.peaks || waveformPeaks(b),pos:saved?.chart.pos || 0};
 }
@@ -2459,7 +2555,7 @@ async function openLibrarySong(key,target) {
     if(track.p!==s.p) {
       await prepareAssets(track.m,track.p);
       setProject(track.p,track.m,track.b,track.peaks,target==='edit'?track.pos:0,target);
-      schedule(true);
+      schedule(!track.p.songId);
     } else mode(target);
     library.hide();
     if(target==='practice') seek(0);
@@ -2564,6 +2660,17 @@ async function boot() {
       } catch {
         msg('Saved audio could not be opened. Loading the demo.')
       }
+    }
+    if (desktop && (await deletedSongs()).length) {
+      await reloadLibrary();
+      if (library.selected) {
+        const track = await readSong(library.selected);
+        await prepareAssets(track.m,track.p);
+        setProject(track.p,track.m,track.b,track.peaks,track.pos,'practice');
+        mediaDirty = true;
+      }
+      $('saveText').textContent = 'Saved locally';
+      return;
     }
     const res = await fetch('./assets/violet-horizon.mp3');
     if (!res.ok) throw Error('Demo audio unavailable. Import a song to begin.');

@@ -4,6 +4,7 @@ import {waveFile} from './samples.js';
 export function trimProject(original, start, end) {
   const p = structuredClone(original);
   p.libraryKey = id();
+  delete p.songId;
   p.version += ' (trimmed)';
   p.audioName = 'trimmed-track.wav';
   const active = section(start, p.points);

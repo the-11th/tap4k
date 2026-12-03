@@ -23,6 +23,7 @@
     <section id="songHero" aria-label="Selected beatmap">
       <div class="art-frame"><img id="songArt" alt="Selected beatmap artwork"><button id="songCoverEdit" class="art-edit metadata-edit" aria-label="Edit song cover" title="Edit song cover"><i data-i="pencil"></i></button><span class="key-mode"><i data-i="columns"></i>4K</span></div>
       <div class="song-credits"><span id="selectArtist"></span><div class="editable-title"><h1 id="selectTitle"></h1><button id="songTitleEdit" class="metadata-edit" title="Edit song title" aria-label="Edit song title"><i data-i="pencil"></i></button></div><p><b id="selectVersion" title="Base 4K star rating"></b><span id="selectMapper"></span></p></div>
+      <label id="difficultyPicker" hidden>Difficulty<select id="songDifficulty"></select></label>
       <div class="map-stats"><span><i data-i="pulse"></i><b id="selectTempo"></b></span><span><i data-i="clock"></i><b id="selectLength"></b></span><span><i data-i="noteCount"></i><b id="selectNotes"></b></span></div>
       <button id="songScores" disabled type="button" aria-haspopup="dialog" title="View previous plays">
         <span class="best-heading"><strong>Personal bests</strong><span><span id="playCount"></span> <span aria-hidden="true">›</span></span></span>
@@ -33,6 +34,7 @@
         </span>
       </button>
       <div class="launch-actions"><button id="songPlay"><i data-i="play"></i>Play</button><button id="songEdit"><i data-i="mapEdit"></i>Edit</button><button id="songPreview" title="Preview audio" aria-label="Preview audio"><i data-i="headphones"></i></button></div>
+      <div class="song-management"><button id="createDifficulty" type="button">New beatmap</button><button id="deleteSong" type="button">Delete song…</button></div>
     </section>
     <section class="song-browser" aria-label="Beatmaps"><label class="song-search"><i data-i="search"></i><input type="search" id="songSearch" aria-label="Search beatmaps" placeholder="Search beatmaps"></label><div id="songList" aria-label="Beatmap list"></div><p id="songEmpty" hidden>No matching beatmaps.</p><div class="browser-footer"><span id="songCount"></span><button id="songImport"><i data-i="importSong"></i><span class="import-play">Import beatmap</span><span class="import-edit">Import beatmap or audio</span></button></div></section>
   </div>

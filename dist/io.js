@@ -68,9 +68,15 @@ export async function editedCoverName(media, blob) {
   return name;
 }
 export async function packageMap(p, media, kitFile) {
-  const zip = media.archive ? await JSZip.loadAsync(media.archive) : new JSZip(),
-        path = media.chartPath ||
-      safeName(p.artist + ' - ' + p.title + ' [' + p.version + ']') + '.osu';
+  const zip = media.archive ? await JSZip.loadAsync(media.archive) : new JSZip();
+  const name = safeName(p.artist + ' - ' + p.title + ' [' + p.version + ']');
+  let path = media.chartPath || name + '.osu';
+  if (p.songId && media.chartPath) {
+    const prefix = media.chartPath.slice(0,media.chartPath.lastIndexOf('/')+1);
+    path = prefix + name + '.osu';
+    const existing = new Set(Object.keys(zip.files).map(norm));
+    for (let i=2; existing.has(norm(path)); i++) path = prefix + name + ' (' + i + ').osu';
+  }
   zip.file(path, serialize(p));
   if (!media.archive)
     zip.file(

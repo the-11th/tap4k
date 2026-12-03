@@ -15,6 +15,15 @@ export class SongSelect {
     this.rows = new Map();
     this.urls = new Map();
     this.selected = null;
+    this.difficulties = new Map();
+    $('songDifficulty').onchange = () => {
+      const chart = this.entries.find(entry => entry.key === $('songDifficulty').value);
+      if (!chart) return;
+      this.stopPreview();
+      this.selected = chart.key;
+      if (!this.matchesSearch(chart)) $('songSearch').value = '';
+      this.drawList();
+    };
     this.visible = false;
     $('songSearch').oninput = () => this.drawList();
     $('songPlay').onclick = () => this.open('practice');
@@ -27,7 +36,7 @@ export class SongSelect {
     return document.body.classList.contains('mapping') ? 'edit' : 'practice';
   }
 
-  show(saved, activeKey) {
+  show(saved, activeKey, deleted = []) {
     this.urls.forEach(url => URL.revokeObjectURL(url));
     this.urls = new Map();
     const songs = new Map(bundledSongs);
@@ -39,6 +48,7 @@ export class SongSelect {
       }
       songs.set(song.key, {...song, artwork: art});
     }
+    for (const key of deleted) songs.delete(key);
     this.entries = [...songs.values()];
     this.selected = activeKey;
     $('songSearch').value = '';
@@ -59,7 +69,9 @@ export class SongSelect {
       art = URL.createObjectURL(artwork);
       this.urls.set(key, art);
     }
-    this.entries[this.entries.indexOf(song)] = {...song, title, artwork:art};
+    const songId = song.songId || song.key;
+    this.entries = this.entries.map(entry => (entry.songId || entry.key) === songId ?
+        {...entry,title,artwork:art} : entry);
     this.drawList();
   }
 
@@ -75,12 +87,31 @@ export class SongSelect {
     this.onOpen(this.selected,mode);
   }
 
+  matchesSearch(song) {
+    return [song.title,song.artist,song.version,song.creator].join(' ').toLowerCase().includes($('songSearch').value.trim().toLowerCase());
+  }
+
   drawList() {
-    const query = $('songSearch').value.trim().toLowerCase();
-    this.filtered = this.entries.filter(song =>
-      [song.title, song.artist, song.version, song.creator].join(' ').toLowerCase().includes(query));
+    const groups = new Map();
+    for (const song of this.entries) {
+      const songId = song.songId || song.key;
+      if (!groups.has(songId)) groups.set(songId, []);
+      groups.get(songId).push(song);
+    }
+    this.groups = groups;
+    this.filtered = [];
+    let count = 0;
+    for (const [key, charts] of groups) {
+      const matches = charts.filter(song => this.matchesSearch(song));
+      if (!matches.length) continue;
+      const current = matches.find(song => song.key === this.selected) ||
+          matches.find(song => song.key === this.difficulties.get(key)) || matches.find(song => song.key === key) || matches[0];
+      this.filtered.push(current);
+      count += matches.length;
+    }
     const selected = this.filtered.some(song => song.key === this.selected) ? this.selected : this.filtered[0]?.key;
-    $('songCount').textContent = this.filtered.length + (this.filtered.length === 1 ? ' beatmap' : ' beatmaps');
+    $('songCount').textContent = count + (count === 1 ? ' beatmap' : ' beatmaps');
+    $('songEmpty').textContent = this.entries.length ? 'No matching beatmaps.' : 'Your library is empty.';
     for (const row of this.rows.values()) releaseSongTitle(row.querySelector('strong'));
     this.rows.clear();
     $('songList').replaceChildren(...this.filtered.map(song => {
@@ -92,7 +123,8 @@ export class SongSelect {
       button.innerHTML = '<img alt=""><span class="song-row-copy"><strong></strong><small></small></span><span class="song-diff" title="Base 4K star rating"></span>';
       button.querySelector('img').src = song.artwork;
       setSongTitle(button.querySelector('strong'),song.title);
-      button.querySelector('small').textContent = song.artist;
+      const chartCount = groups.get(song.songId || song.key).length;
+      button.querySelector('small').textContent = chartCount > 1 ? song.artist + ' · ' + chartCount + ' beatmaps' : song.artist;
       button.querySelector('.song-diff').textContent = starLabel(song);
       button.onclick = () => this.select(song.key);
       button.ondblclick = () => this.open();
@@ -112,7 +144,15 @@ export class SongSelect {
     $('songHero').hidden = !song;
     $('songScores').disabled = true;
     this.completedPlays = [];
-    if (!song) return;
+    if (!song) {
+      $('selectBackdrop').removeAttribute('src');
+      return;
+    }
+    const songId = song.songId || key, charts = this.groups.get(songId);
+    this.difficulties.set(songId,key);
+    $('difficultyPicker').hidden = charts.length < 2;
+    $('songDifficulty').replaceChildren(...charts.map(chart => new Option(chart.version + ' · ' + starLabel(chart),chart.key)));
+    $('songDifficulty').value = key;
     this.showBests(key);
     $('songArt').src = song.artwork;
     $('selectBackdrop').src = song.artwork;
@@ -152,7 +192,7 @@ export class SongSelect {
   }
 
   keydown(event) {
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.metaKey || event.ctrlKey || event.altKey || event.target.closest?.('select')) return;
     if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
       const index = this.filtered.findIndex(song => song.key === this.selected);
