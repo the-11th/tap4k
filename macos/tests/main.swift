@@ -1574,6 +1574,10 @@ import UniformTypeIdentifiers
 }
 MainActor.assumeIsolated {
     let app=NSApplication.shared
+    if ProcessInfo.processInfo.environment["TAP4K_TEST_LIFECYCLE"] == "1" {
+        runLifecycleChecks(app)
+        return
+    }
     let delegate=Check()
     app.setActivationPolicy(.regular)
     app.delegate=delegate
