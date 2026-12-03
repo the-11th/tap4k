@@ -1,3 +1,4 @@
+import {setDropdownValue} from './dropdowns.js';
 import {setSongTitle, releaseSongTitle} from './song-title.js';
 import {fmt} from './core.js';
 import {bundledSongs} from './songs.js';
@@ -154,7 +155,7 @@ export class SongSelect {
     this.difficulties.set(songId,key);
     $('difficultyPicker').hidden = charts.length < 2;
     $('songDifficulty').replaceChildren(...charts.map(chart => new Option(chart.version + ' · ' + starLabel(chart),chart.key)));
-    $('songDifficulty').value = key;
+    setDropdownValue($('songDifficulty'), key);
     $('songScores').hidden = !!song.songOnly;
     if (!song.songOnly) this.showBests(key);
     $('songArt').src = song.artwork;

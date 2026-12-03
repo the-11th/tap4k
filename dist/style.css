@@ -209,3 +209,37 @@ dialog:has(#beatmapReview) {width:min(600px,94vw)}
 #reviewFocus {height:auto;min-height:52px;padding:8px 10px;resize:vertical}
 #editConversation {display:grid;gap:8px;max-height:20vh;overflow:auto}
 #editConversation:empty {display:none}
+
+/* Shared picker surfaces for song select, the editor and modal dialogs. */
+.choice-trigger {
+  width:100%;min-width:0;height:35px;padding:0 10px;gap:10px;justify-content:flex-start;
+  font:550 13px var(--ui);text-align:left;color:var(--text);background:#27232c;
+  border:1px solid #413844;border-radius:6px;
+}
+.choice-trigger::after {
+  content:"";flex:none;width:6px;height:6px;margin:-3px 2px 0 auto;
+  border:solid #bfafc3;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);
+}
+.choice-trigger:hover,.choice-trigger[aria-expanded="true"] {background:#342b36;border-color:#79536b}
+.choice-trigger[aria-expanded="true"]::after {transform:rotate(225deg);margin-top:3px;border-color:var(--pink)}
+.choice-trigger:focus-visible {outline:2px solid var(--pink);outline-offset:2px}
+.choice-name {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.choice-stars {flex:none;color:#f5d99a;font:600 11px var(--mono);white-space:nowrap}
+#songDifficulty-picker {width:auto;max-width:100%;height:32px}
+#alignDivision-picker,.crop-options .choice-trigger {width:auto;max-width:100%}
+.choice-menu {
+  position:fixed;inset:auto;margin:0;width:max-content;max-width:calc(100vw - 16px);max-height:310px;
+  padding:4px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#665362 transparent;
+  color:var(--text);background:#211d26;border:1px solid #514050;border-radius:8px;
+  box-shadow:0 6px 24px #09070e70;font:550 13px/1.35 var(--ui);
+}
+.choice-menu [role="option"] {
+  position:relative;display:flex;align-items:center;justify-content:space-between;gap:20px;
+  min-height:32px;padding:6px 10px 6px 13px;border-radius:4px;cursor:pointer;
+}
+.choice-menu [aria-selected="true"] {color:#ffc6dd}
+.choice-menu [aria-selected="true"]::before {
+  content:"";position:absolute;left:3px;top:8px;bottom:8px;width:3px;background:var(--pink);border-radius:2px;
+}
+.choice-menu .is-active,.choice-menu [role="option"]:hover {background:#42313e}
+.choice-menu [aria-disabled="true"] {opacity:.45;cursor:default}

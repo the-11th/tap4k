@@ -315,6 +315,19 @@ import UniformTypeIdentifiers
         for (selector, screen) in [("#dockSettings","settings"), ("[data-section='gameplay']","gameplay-settings"),
                                    ("[data-section='audio']","audio-settings"), ("#calibrate","calibration")] {
             _ = try await evaluate("document.querySelector(selector).click();return true", args: ["selector":selector])
+            if screen == "settings" {
+                _ = try await evaluate("""
+                    const button=document.querySelector('#kit-picker');
+                    button.click();
+                    const menu=document.querySelector('#kit-options:popover-open');
+                    if (!menu || !menu.closest('dialog') || !menu.querySelector('[aria-selected="true"]'))
+                        throw Error('Hitsound options did not open in the settings dialog');
+                    button.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+                    if (!document.querySelector('#dialog').open || document.querySelector('.choice-menu'))
+                        throw Error('Escape did not dismiss only the hitsound picker');
+                    return true;
+                    """)
+            }
             try await snapshot(screen)
         }
         _ = try await evaluate("document.querySelector('#closeDialog').click();return true")
@@ -1420,7 +1433,19 @@ import UniformTypeIdentifiers
             if(picker.options.length!==2 || document.querySelectorAll('.song-row strong[aria-label="Tidal Glass Reprise"]').length!==1)
                 throw Error('Beatmaps did not stay grouped after relaunch');
             window.variantKey=picker.value;
-            picker.value='tidal-glass';picker.dispatchEvent(new Event('change'));
+            const trigger=document.querySelector('#songDifficulty-picker');
+            trigger.click();
+            const menu=document.querySelector('#songDifficulty-options:popover-open');
+            if (!picker.hidden || menu?.children.length!==2 || !menu.querySelector('.choice-stars'))
+                throw Error('Expected two styled difficulty options with star ratings');
+            const base=Array.from(picker.options).find(option=>option.value==='tidal-glass');
+            menu.children[base.index].click();
+            if (picker.value!==base.value || trigger.getAttribute('aria-expanded')!=='false')
+                throw Error('Difficulty click did not commit and close');
+            const press=key=>trigger.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+            press('ArrowDown');press(base.index===0?'End':'Home');press('Enter');
+            if (picker.value!==window.variantKey) throw Error('Keyboard difficulty selection failed');
+            trigger.click();document.querySelector('#songDifficulty-options').children[base.index].click();
             return true;
             """)
         try await waitFor("document.querySelector('#bestScore').textContent==='222'")

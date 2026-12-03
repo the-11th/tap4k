@@ -1,3 +1,4 @@
+import {installDropdowns, setDropdownValue} from './dropdowns.js';
 import {openBeatmapReview} from './review-panel.js';
 import {spacingSuggestions} from './spacing.js';
 import {endpointMove, translateSelection, alignmentSuggestions, alignNotes, moveToBeatLine, quantizeNotes, shiftSection} from './section-edit.js';
@@ -248,7 +249,7 @@ function refresh() {
   $('smart').setAttribute('aria-checked', prefs.smart);
   $('highlightLine').classList.toggle('on', prefs.highlightLine);
   $('highlightLine').setAttribute('aria-checked', prefs.highlightLine);
-  $('division').value = prefs.div;
+  setDropdownValue($('division'), prefs.div);
   for (const button of $('rateBar').children) {
     button.setAttribute('aria-pressed', Number(button.value) === prefs.rate);
     button.disabled = !!leadStart;
@@ -1538,6 +1539,7 @@ function modal(title, html) {
   $('dialogTitle').textContent = title;
   $('dialogBody').innerHTML = html;
   icons($('dialogBody'));
+  queueMicrotask(() => installDropdowns($('dialogBody')));
   if (!dialog.open) dialog.showModal()
 }
 $('closeDialog').onclick = () => dialog.close();
@@ -1965,7 +1967,7 @@ function chooseChart(names) {
   return new Promise(resolve => {
     modal(
         'Choose a 4K difficulty',
-        '<select id="chartChoice">' +
+        '<select id="chartChoice" aria-label="4K difficulty">' +
             names.map((n, i) => '<option value="' + i + '">' + esc(n) + '</option>').join('') +
             '</select><button class="btn bright" id="chooseChart">Open difficulty</button>');
     let value = -1;
@@ -2770,4 +2772,5 @@ async function boot() {
     refresh()
   }
 }
+installDropdowns(document);
 boot();
