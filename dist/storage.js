@@ -111,9 +111,9 @@ export async function persist(chart, media, summary, makeActive = true) {
   const tx = (await db()).transaction(['studio', 'charts', 'media', 'songs'], 'readwrite');
   const studio = tx.objectStore('studio');
   const songs = tx.objectStore('songs'), songId = chart.p.songId || summary.key;
-  const removed = studio.get('deletedSongs');
-  removed.onsuccess = () => {
-    if (removed.result?.includes(songId)) { tx.abort(); return; }
+  const removed = studio.get('deletedSongs'), deletedChart = studio.get('deletedBeatmap:'+summary.key);
+  deletedChart.onsuccess = () => {
+    if (removed.result?.includes(songId) || (deletedChart.result && !chart.p.songOnly)) { tx.abort(); return; }
     tx.objectStore('charts').put(chart, summary.key);
     songs.put(songId === summary.key ? summary : {...summary,artwork:undefined}, summary.key);
     if (songId !== summary.key) {
@@ -139,6 +139,46 @@ export async function deletedSongs() {
   return request.result || [];
 }
 
+function removeChartScores(tx, key) {
+  const scores = tx.objectStore('plays').index('song').openCursor(key);
+  scores.onsuccess = () => {
+    const cursor = scores.result;
+    if (cursor) {cursor.delete(); cursor.continue();}
+  };
+}
+
+export async function deleteBeatmap(key) {
+  const tx = (await db()).transaction(['songs','charts','plays','studio'], 'readwrite');
+  const songs = tx.objectStore('songs'), charts = tx.objectStore('charts'), studio = tx.objectStore('studio');
+  const entries = songs.getAll(), active = studio.get('active'), target = charts.get(key);
+  let nextKey;
+  target.onsuccess = () => {
+    const chart = target.result, entry = entries.result.find(song => song.key === key);
+    if (!entry || !chart || chart.p.songOnly) {tx.abort(); return;}
+    const songId = entry.songId || key;
+    const siblings = entries.result.filter(song => song.key !== key && !song.songOnly && (song.songId || song.key) === songId);
+    nextKey = siblings.find(song => song.key === active.result)?.key || siblings[0]?.key || songId;
+    if (key === songId) {
+      // This key also owns the shared song metadata and audio. Retain its timing
+      // as the starting point for future charts, even if no difficulties remain.
+      chart.p.notes = [];
+      chart.p.version = '';
+      chart.p.songOnly = true;
+      if (chart.p.sections) delete chart.p.sections.HitObjects;
+      charts.put({...chart,pos:0,mode:'edit'},key);
+      songs.put({...entry,songOnly:true,notes:0,holds:0,version:'',stars:0},key);
+    } else {
+      charts.delete(key);
+      songs.delete(key);
+    }
+    removeChartScores(tx,key);
+    studio.put(true,'deletedBeatmap:'+key);
+    if (active.result === key) studio.put(nextKey,'active');
+  };
+  await completion(tx);
+  return nextKey;
+}
+
 export async function deleteSong(songId) {
   const tx = (await db()).transaction(['songs','charts','media','plays','studio'], 'readwrite');
   const songs = tx.objectStore('songs'), studio = tx.objectStore('studio');
@@ -149,11 +189,7 @@ export async function deleteSong(songId) {
     for (const key of keys) {
       songs.delete(key);
       tx.objectStore('charts').delete(key);
-      const scores = tx.objectStore('plays').index('song').openCursor(key);
-      scores.onsuccess = () => {
-        const cursor = scores.result;
-        if (cursor) {cursor.delete(); cursor.continue();}
-      };
+      removeChartScores(tx,key);
     }
     tx.objectStore('media').delete(songId);
     const active = studio.get('active');
@@ -163,8 +199,9 @@ export async function deleteSong(songId) {
 }
 
 export async function savePlay(play) {
-  const tx = (await db()).transaction('plays', 'readwrite');
-  tx.objectStore('plays').put(play);
+  const tx = (await db()).transaction(['plays','studio'], 'readwrite');
+  const deleted = tx.objectStore('studio').get('deletedBeatmap:'+play.songKey);
+  deleted.onsuccess = () => { if (!deleted.result) tx.objectStore('plays').put(play); };
   await completion(tx);
 }
 export async function playsForSong(songKey) {

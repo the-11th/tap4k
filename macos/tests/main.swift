@@ -1360,10 +1360,74 @@ import UniformTypeIdentifiers
             document.querySelector('#dockEdit').click();
             document.querySelector('#deleteSong').click();document.querySelector('#cancelDeleteSong').click();
             if(document.querySelector('#songDifficulty').options.length!==2)throw Error('Cancel removed a difficulty');
+            document.querySelector('#deleteDifficulty').click();
+            if(!document.querySelector('#dialogBody').textContent.includes('Normal')) throw Error('Wrong difficulty in confirmation');
+            document.querySelector('#cancelDeleteSong').click();
+            if(document.querySelector('#songDifficulty').options.length!==2) throw Error('Cancel deleted the selected beatmap');
+            document.querySelector('#deleteDifficulty').click();
+            document.querySelector('#confirmDeleteSong').click();return true;
+            """)
+        try await waitFor("!document.querySelector('#dialog').open && document.querySelector('#bestScore').textContent==='777' && document.querySelector('#songDifficulty').options.length===1")
+        _ = try await evaluate("""
+            const {restore,playsForSong,savePlay}=await import('./storage.js');
+            const base=await restore('tidal-glass'), variant=await restore(window.variantKey);
+            await savePlay({id:'late-base-score',songKey:'tidal-glass',score:888});
+            if (!base.chart.p.songOnly || base.chart.p.notes.length || (await playsForSong('tidal-glass')).length ||
+                variant.chart.p.notes.length!==1 || !variant.media.blob.size || !variant.media.artwork ||
+                (await playsForSong(window.variantKey))[0].score!==777) throw Error('Deleting the original difficulty affected shared assets or scores');
+            document.querySelector('#createDifficulty').click();
+            document.querySelector('#difficultyName').value='Practice';
+            document.querySelector('#saveDifficulty').click();return true;
+            """)
+        try await waitFor("!document.body.classList.contains('selecting') && !document.querySelector('#dialog').open")
+        _ = try await evaluate("""
+            const {restore,savePlay}=await import('./storage.js');
+            window.extraKey=(await restore()).chart.p.libraryKey;
+            await savePlay({id:'extra-score',songKey:window.extraKey,score:123,playedAt:2});
+            document.querySelector('#dockSongs').click();return true;
+            """)
+        try await waitFor("document.querySelector('#bestScore').textContent==='123'")
+        _ = try await evaluate("document.querySelector('#deleteDifficulty').click();document.querySelector('#confirmDeleteSong').click();return true")
+        try await waitFor("!document.querySelector('#dialog').open && document.querySelector('#bestScore').textContent==='777'")
+        _ = try await evaluate("""
+            const {restore,playsForSong}=await import('./storage.js');
+            if(await restore(window.extraKey) || (await playsForSong(window.extraKey)).length)
+                throw Error('Secondary difficulty or its scores survived deletion');
+            window.beforeLibraryReload=true;return true;
+            """)
+        player.web.reload()
+        try await waitFor("!window.beforeLibraryReload && document.body.classList.contains('selecting') && document.querySelector('#bestScore').textContent==='777'")
+        _ = try await evaluate("""
+            window.variantKey=document.querySelector('#songDifficulty').value;
+            document.querySelector('#dockEdit').click();
+            document.querySelector('#deleteDifficulty').click();
+            document.querySelector('#confirmDeleteSong').click();return true;
+            """)
+        try await waitFor("!document.querySelector('#dialog').open && document.querySelector('#selectVersion').textContent==='No beatmaps' && document.querySelector('#deleteDifficulty').hidden")
+        _ = try await evaluate("window.beforeLibraryReload=true;return true")
+        player.web.reload()
+        try await waitFor("!window.beforeLibraryReload && document.body.classList.contains('selecting') && document.querySelector('#selectVersion').textContent==='No beatmaps'")
+        _ = try await evaluate("""
+            if(!document.querySelector('#songPlay').disabled || !document.querySelector('#songEdit').disabled ||
+               document.querySelector('#selectTitle').textContent!=='Tidal Glass Reprise')
+                throw Error('Unmapped song lost its identity or offers a deleted chart');
+            document.querySelector('#dockEdit').click();document.querySelector('#createDifficulty').click();
+            document.querySelector('#difficultyName').value='Remapped';document.querySelector('#saveDifficulty').click();return true;
+            """)
+        try await waitFor("!document.querySelector('#dialog').open && !document.body.classList.contains('selecting')")
+        _ = try await evaluate("""
+            const {restore}=await import('./storage.js'), {chart,media}=await restore();
+            if(chart.p.version!=='Remapped' || chart.p.songOnly || chart.p.notes.length || !media.blob.size || !media.artwork)
+                throw Error('Could not remap the retained song');
+            window.variantKey=chart.p.libraryKey;
+            document.querySelector('#dockSongs').click();return true;
+            """)
+        try await waitFor("document.body.classList.contains('selecting') && document.querySelector('#songDifficulty').value===window.variantKey")
+        _ = try await evaluate("""
             document.querySelector('#deleteSong').click();
             document.querySelector('#confirmDeleteSong').click();return true;
             """)
-        try await waitFor("!document.querySelector('#dialog').open && !document.querySelector('.song-row[data-key=tidal-glass]')")
+        try await waitFor("!document.querySelector('#dialog').open && document.querySelector('#selectTitle').textContent!=='Tidal Glass Reprise'")
         _ = try await evaluate("""
             const {restore,playsForSong}=await import('./storage.js');
             if(await restore(window.variantKey) || await restore('tidal-glass') ||

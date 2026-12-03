@@ -49,7 +49,8 @@ export class SongSelect {
       songs.set(song.key, {...song, artwork: art});
     }
     for (const key of deleted) songs.delete(key);
-    this.entries = [...songs.values()];
+    const mapped = new Set([...songs.values()].filter(song => !song.songOnly).map(song => song.songId || song.key));
+    this.entries = [...songs.values()].filter(song => !song.songOnly || !mapped.has(song.key));
     this.selected = activeKey;
     $('songSearch').value = '';
     $('songSelect').hidden = false;
@@ -83,7 +84,7 @@ export class SongSelect {
 
   open(mode = this.mode) {
     if (mode !== this.mode || !this.selected) return;
-    if (mode === 'practice' && $('songPlay').disabled) return;
+    if ($(mode === 'practice' ? 'songPlay' : 'songEdit').disabled) return;
     this.onOpen(this.selected,mode);
   }
 
@@ -107,7 +108,7 @@ export class SongSelect {
       const current = matches.find(song => song.key === this.selected) ||
           matches.find(song => song.key === this.difficulties.get(key)) || matches.find(song => song.key === key) || matches[0];
       this.filtered.push(current);
-      count += matches.length;
+      count += matches.filter(song => !song.songOnly).length;
     }
     const selected = this.filtered.some(song => song.key === this.selected) ? this.selected : this.filtered[0]?.key;
     $('songCount').textContent = count + (count === 1 ? ' beatmap' : ' beatmaps');
@@ -125,7 +126,7 @@ export class SongSelect {
       setSongTitle(button.querySelector('strong'),song.title);
       const chartCount = groups.get(song.songId || song.key).length;
       button.querySelector('small').textContent = chartCount > 1 ? song.artist + ' · ' + chartCount + ' beatmaps' : song.artist;
-      button.querySelector('.song-diff').textContent = starLabel(song);
+      button.querySelector('.song-diff').textContent = song.songOnly ? 'Unmapped' : starLabel(song);
       button.onclick = () => this.select(song.key);
       button.ondblclick = () => this.open();
       this.rows.set(song.key,button);
@@ -144,6 +145,7 @@ export class SongSelect {
     $('songHero').hidden = !song;
     $('songScores').disabled = true;
     this.completedPlays = [];
+    this.selectedPlays = null;
     if (!song) {
       $('selectBackdrop').removeAttribute('src');
       return;
@@ -153,17 +155,20 @@ export class SongSelect {
     $('difficultyPicker').hidden = charts.length < 2;
     $('songDifficulty').replaceChildren(...charts.map(chart => new Option(chart.version + ' · ' + starLabel(chart),chart.key)));
     $('songDifficulty').value = key;
-    this.showBests(key);
+    $('songScores').hidden = !!song.songOnly;
+    if (!song.songOnly) this.showBests(key);
     $('songArt').src = song.artwork;
     $('selectBackdrop').src = song.artwork;
     setSongTitle($('selectTitle'),song.title);
     $('selectArtist').textContent = song.artist;
-    $('selectVersion').textContent = starLabel(song);
-    $('selectMapper').textContent = 'Mapped by ' + song.creator;
+    $('selectVersion').textContent = song.songOnly ? 'No beatmaps' : starLabel(song);
+    $('selectMapper').textContent = song.songOnly ? '' : 'Mapped by ' + song.creator;
     $('selectTempo').textContent = song.tempo + ' BPM';
     $('selectLength').textContent = fmt(song.duration);
     $('selectNotes').textContent = song.notes + ' notes';
     $('songPlay').disabled = song.notes === 0;
+    $('songEdit').disabled = !!song.songOnly;
+    $('deleteDifficulty').hidden = !!song.songOnly;
   }
 
   async showBests(key) {

@@ -18,7 +18,7 @@ import {maniaStars, sectionDifficulty} from './difficulty.js';
 import {setSongTitle} from './song-title.js';
 import {SongSelect} from './library.js';
 import {bundledSongs, songSummary, waveformPeaks} from './songs.js';
-import {nativeStudio, preferenceKey, restore, persist, listSongs, deletedSongs, deleteSong, savePlay, playsForSong} from './storage.js';
+import {nativeStudio, preferenceKey, restore, persist, listSongs, deletedSongs, deleteSong, deleteBeatmap, savePlay, playsForSong} from './storage.js';
 import {stageImport, editedCoverName, packageMap, download, safeName} from './io.js';
 const $ = id => document.getElementById(id), grid = $('grid'), wave = $('wave'),
       dialog = $('dialog');
@@ -2452,8 +2452,8 @@ $('createDifficulty').onclick = () => {
   const key = library.selected, source = charts.find(chart => chart.key === key);
   modal('New beatmap', '<form id="newDifficultyForm">' +
       field('Difficulty name','difficultyName','','text','required maxlength="100"') +
-      '<p>Start with an empty 4K chart using the audio and timing points from ' + esc(source.version) +
-      '.</p><p id="difficultyError" role="alert" hidden></p><div class="cover-actions">' +
+      '<p>Start with an empty 4K chart using ' + (source.songOnly ? 'the song’s audio and timing points' :
+          'the audio and timing points from ' + esc(source.version)) + '.</p><p id="difficultyError" role="alert" hidden></p><div class="cover-actions">' +
       '<button type="button" class="btn" id="cancelDifficulty">Cancel</button>' +
       '<button class="btn bright" type="submit" id="saveDifficulty">Create beatmap</button></div></form>');
   $('difficultyName').focus();
@@ -2480,6 +2480,7 @@ $('createDifficulty').onclick = () => {
       const p = structuredClone(track.p);
       p.libraryKey = id(); p.songId = songId; p.version = name; p.notes = [];
       delete p.demo;
+      delete p.songOnly;
       if (p.sections?.Metadata) p.sections.Metadata = p.sections.Metadata.filter(line => !/^BeatmapID\s*:/i.test(line));
       if (p.sections) delete p.sections.HitObjects;
       await prepareAssets(track.m,p);
@@ -2495,14 +2496,20 @@ $('createDifficulty').onclick = () => {
   };
 };
 
-$('deleteSong').onclick = () => {
+function confirmLibraryDeletion(wholeSong) {
   const charts = selectedSongGroup();
   if (!charts) return;
-  const songId = charts[0].songId || charts[0].key;
-  modal('Delete song?', '<p>Remove <strong>' + esc(charts[0].title) + '</strong> from your library? This deletes ' +
-      (charts.length === 1 ? 'its beatmap' : 'all ' + charts.length + ' beatmaps') +
-      ' and their local scores. This cannot be undone.</p><div class="cover-actions">' +
-      '<button class="btn" id="cancelDeleteSong">Cancel</button><button class="btn bright" id="confirmDeleteSong">Delete song</button></div>');
+  const key = library.selected, selected = charts.find(entry => entry.key === key);
+  if (!wholeSong && selected.songOnly) return;
+  const songId = selected.songId || key;
+  const count = charts.filter(entry => !entry.songOnly).length;
+  const label = wholeSong ? 'Delete song' : 'Delete beatmap';
+  const message = wholeSong ? 'Remove <strong>' + esc(selected.title) + '</strong> from your library?' +
+      (count ? ' This deletes ' + (count === 1 ? 'its beatmap' : 'all '+count+' beatmaps') + ' and associated local scores.' : '') :
+      'Delete <strong>' + esc(selected.version) + '</strong> from ' + esc(selected.title) +
+      ' and remove this difficulty’s local scores? The song will stay in your library.';
+  modal(label+'?', '<p>'+message+' This cannot be undone.</p><div class="cover-actions">' +
+      '<button class="btn" id="cancelDeleteSong">Cancel</button><button class="btn bright" id="confirmDeleteSong">'+label+'</button></div>');
   $('cancelDeleteSong').focus();
   $('cancelDeleteSong').onclick = () => dialog.close();
   $('confirmDeleteSong').onclick = async () => {
@@ -2513,8 +2520,19 @@ $('deleteSong').onclick = () => {
     try {
       await saveCurrentSong();
       await pendingPlay;
-      await deleteSong(songId);
-      if (songId === (s.p.songId || s.p.libraryKey)) {
+      let nextKey;
+      if (wholeSong) await deleteSong(songId);
+      else {
+        // An unopened bundled song only has its assets on disk. First give it
+        // the same persistent audio and timing record as an imported song.
+        if (bundledSongs.has(key) && !(await restore(key))) {
+          const track = await readSong(key);
+          await persist({version:1,p:track.p,pos:0,mode:'edit',peaks:track.peaks},track.m,
+              songSummary(key,track.p,track.b.duration*1000,track.m.artwork || bundledSongs.get(key).artwork),false);
+        }
+        nextKey = await deleteBeatmap(key);
+      }
+      if (wholeSong ? songId === (s.p.songId || s.p.libraryKey) : key === s.p.libraryKey) {
         clearTimeout(saveTimer);
         buffer = media = null;
         mediaDirty = false;
@@ -2522,12 +2540,14 @@ $('deleteSong').onclick = () => {
         assets = {samples:new Map()};
       }
       dialog.close();
-      await reloadLibrary();
-      msg('Song deleted.');
-    } catch (e) { msg(e?.message || 'Could not delete this song.'); }
+      await reloadLibrary(nextKey);
+      msg(wholeSong ? 'Song deleted.' : 'Beatmap deleted.');
+    } catch (e) { msg(e?.message || (wholeSong ? 'Could not delete this song.' : 'Could not delete this beatmap.')); }
     finally { busy = false; button.disabled = false; }
   };
-};
+}
+$('deleteSong').onclick = () => confirmLibraryDeletion(true);
+$('deleteDifficulty').onclick = () => confirmLibraryDeletion(false);
 async function readSong(key) {
   if(key===s.p.libraryKey && buffer) return {p:s.p,m:media,b:buffer,peaks:s.peaks,pos:s.pos};
   const saved=await restore(key);
