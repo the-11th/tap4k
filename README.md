@@ -15,13 +15,16 @@ During gameplay, press **Esc** to freeze the song and open the pause menu. **Res
 
 In **Edit mode**, select a song and choose **New beatmap** to name another difficulty. It opens as an empty chart with the selected beatmap’s timing points. To start from its notes as well, choose **Duplicate beatmap…**, name the copy, and edit it. The copy starts with an empty score history. Difficulties share the audio and cover and keep their own notes and local scores. Use the **Difficulty** selector under the artwork to switch charts. **Delete beatmap…** removes the selected difficulty and its local scores after confirmation. If it was the last difficulty, the song stays in the library as **Unmapped** and can be mapped again. **Delete song…** asks for confirmation before removing the song, all its difficulties, and their scores from this library.
 
-## Review a beatmap with audio
+## Beatmap review
 
-In the Mac editor, open **Suggestions → Beatmap review…** and choose **Connect OpenAI…**. Enter an OpenAI API key with access to the audio model. Tap4K keeps the key in memory until you disconnect or quit. Reviews use API billing. [OpenAI audio model](https://developers.openai.com/api/docs/models/gpt-audio-1.5)
+Open **Suggestions → Beatmap review…** in the Mac editor. Choose the highlighted section, 12 seconds from the playhead, or the whole beatmap. The **API billing** switch starts off each time you open review. Switching modes keeps each mode’s results for the current range and mapper instructions while the panel is open.
 
-Select a highlighted section, 12 seconds from the playhead, or the whole beatmap. You can give musical direction such as “keep the vocal pickups and check the repeating kick pattern.” **Review audio** sends short excerpts, their chart and timing context, and that instruction to OpenAI. Each excerpt includes up to one second of surrounding audio on either side. You can stop a whole-chart review between or during passages and keep its completed suggestions.
+- **API billing off · Review timing** uses your Codex allowance through ChatGPT sign-in. Tap4K detects attacks on your Mac and sends the project chat the beat grid, note and release times, nearby patterns, song and difficulty names, and mapper instructions. Audio stays on your Mac. You can use **Connect ChatGPT…** if Codex needs sign-in. The first review creates **Tap4K · Beatmap review** in the linked project. Later passages resume that chat, and **Open project chat** opens it in Codex. It can flag timing or pattern discrepancies. Vocal phrasing needs an audio review or your own listening check. [Codex authentication](https://developers.openai.com/codex/auth)
+- **API billing on · Review audio** uses the OpenAI API key entered through **Connect OpenAI…**. Starting a review sends the selected excerpts, chart data and mapper instructions to the audio model using your API billing. Each passage includes up to one second of surrounding audio. Tap4K keeps the key in memory until you disconnect or quit. [OpenAI audio model](https://developers.openai.com/api/docs/models/gpt-audio-1.5)
 
-The reviewer can suggest moving a note or held release, adding a missing single note, or keeping an intentional offbeat or vocal accent. **Listen** plays the original chart and **Preview edit** plays the proposed version over the same audio. A quieter hitsound marks held releases. Check the changes you want and choose **Apply**. **⌘Z** undoes the batch.
+Both modes support stopping a review, auditioning suggestions, applying selected edits and undoing the batch with **⌘Z**. **Listen** plays the original chart and **Preview edit** plays the proposed version. A quieter hitsound marks held releases.
+
+The Mac bundle includes an on-demand XPC service for Codex. It uses the locally installed Codex CLI or ChatGPT desktop app and the Codex app-server protocol. The project defaults to the repository from which Tap4K was built. Set `TAP4K_CODEX_PROJECT` to an absolute project directory when building to link an existing Codex workspace. [Codex App Server](https://developers.openai.com/codex/app-server)
 
 ## Universal offset
 

@@ -35,7 +35,7 @@ export function reviewContext(project, from, to, duration, clipStart, clipEnd, a
   return context;
 }
 
-export async function reviewClip(buffer, start, end) {
+export async function reviewClip(buffer, start, end, includeAudio = true) {
   const rate=24000;
   const offline=new OfflineAudioContext(1,Math.max(1,Math.round((end-start)*rate/1000)),rate);
   const src=offline.createBufferSource();
@@ -44,6 +44,7 @@ export async function reviewClip(buffer, start, end) {
   src.start(0,start/1000,(end-start)/1000);
   const clip=await offline.startRendering();
   const attacks=reviewAttacks(clip.getChannelData(0),rate);
+  if (!includeAudio) return {attacks};
   const bytes=new Uint8Array(waveFile(clip)), parts=[];
   for(let i=0;i<bytes.length;i+=16384) parts.push(String.fromCharCode(...bytes.subarray(i,i+16384)));
   return {audio:btoa(parts.join('')),attacks};

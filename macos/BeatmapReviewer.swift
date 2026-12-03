@@ -11,6 +11,10 @@ private final class ReviewNetworkDelegate: NSObject, URLSessionTaskDelegate {
 final class BeatmapReviewer: NSObject, WKScriptMessageHandlerWithReply {
     weak var window: NSWindow?
     private let session: URLSession
+    private let codex = CodexConnection()
+    private var codexRun: String?
+    private var apiBilling = false
+    private var chatID: UUID?
     private var key: String
     private var active: (id: String, task: Task<Void,Never>)?
 
@@ -19,7 +23,7 @@ final class BeatmapReviewer: NSObject, WKScriptMessageHandlerWithReply {
         self.session = session ?? URLSession(configuration: .ephemeral, delegate: ReviewNetworkDelegate(), delegateQueue: nil)
     }
 
-    func cancel() { active?.task.cancel(); active = nil }
+    func cancel() { active?.task.cancel(); active = nil; codexRun = nil; codex.cancel() }
 
     private func configure(_ reply: @escaping (Any?,String?) -> Void) {
         guard let window, window.attachedSheet == nil else { reply(nil,"Close the current sheet first."); return }
@@ -53,11 +57,39 @@ final class BeatmapReviewer: NSObject, WKScriptMessageHandlerWithReply {
         }
         switch op {
         case "status": reply(!key.isEmpty,nil)
-        case "configure": configure(reply)
+        case "billing":
+            guard let enabled = body["enabled"] as? Bool else {reply(nil,"Choose a review mode."); return}
+            cancel()
+            apiBilling = enabled
+            reply(!key.isEmpty,nil)
+        case "codexStatus", "codexLogin", "codexReview":
+            guard !apiBilling, active == nil, codexRun == nil else {reply(nil,"A different review is active."); return}
+            let reviewing = op == "codexReview"
+            let context = body["context"] as? String ?? ""
+            if reviewing {
+                guard let run = body["id"] as? String, body["audio"] == nil, !context.isEmpty,
+                      context.utf8.count <= 400_000 else {reply(nil,"Invalid chart timing data.");return}
+                codexRun = run
+            }
+            codex.call(reviewing ? "review" : (op == "codexStatus" ? "status" : "login"),context:context) { value,error in
+                if reviewing {self.codexRun = nil}
+                if !reviewing, let value, let info = (try? JSONSerialization.jsonObject(with:Data(value.utf8))) as? [String:Any] {
+                    self.chatID = (info["thread"] as? String).flatMap(UUID.init(uuidString:))
+                }
+                reply(value,error)
+            }
+        case "openChat":
+            guard let id = chatID, let url = URL(string:"codex://threads/" + id.uuidString.lowercased()),
+                  NSWorkspace.shared.open(url) else {reply(nil,"Open the Tap4K beatmap review chat in your Codex project.");return}
+            reply(true,nil)
+        case "configure":
+            guard apiBilling else {reply(nil,"Enable API billing to connect a key.");return}
+            configure(reply)
         case "cancel":
-            if active?.id == body["id"] as? String {cancel()}
+            if let id = body["id"] as? String, active?.id == id || codexRun == id {cancel()}
             reply(true,nil)
         case "review":
+            guard apiBilling else {reply(nil,"API billing is off.");return}
             guard !key.isEmpty else {reply(nil,"Connect your OpenAI API key first.");return}
             guard active == nil, let id = body["id"] as? String, let context = body["context"] as? String,
                   context.utf8.count <= 400_000, let audio = body["audio"] as? String,

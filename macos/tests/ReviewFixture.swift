@@ -63,6 +63,35 @@ extension Check {
             document.querySelector('#reviewChart').click();
             return true;
             """)
+        _ = try await evaluate("""
+            const billing=document.querySelector('#reviewBilling');
+            if(billing.getAttribute('aria-checked')!=='false') throw Error('API billing was on by default');
+            try {
+                await webkit.messageHandlers.beatmapReview.postMessage({action:'review',audio:'invalid'});
+                throw Error('API review accepted without billing');
+            } catch(e) {if(!e.message.includes('billing is off')) throw e;}
+            return true;
+            """)
+        if ProcessInfo.processInfo.environment["TAP4K_TEST_CODEX"] == "1" {
+            _ = try await evaluate("""
+                const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+                const run=document.querySelector('#reviewRun'), status=document.querySelector('#reviewStatus');
+                for(let i=0;run.disabled && i<100;i++) await sleep(250);
+                if(run.disabled) throw Error('Could not connect to subscription: '+status.textContent);
+                document.querySelector('#reviewRun').click();
+                for(let i=0;i<950;i++){
+                    await sleep(250);
+                    if(status.textContent.startsWith('Review complete') && !document.querySelector('#reviewChat').hidden) break;
+                    if(!document.querySelector('#reviewStop').hidden || !status.textContent) continue;
+                    throw Error(status.textContent);
+                }
+                if(!document.querySelector('#reviewResults h3')) throw Error('Missing subscription review');
+                const info=JSON.parse(await webkit.messageHandlers.beatmapReview.postMessage({action:'codexStatus'}));
+                if(!info.thread || !info.connected) throw Error('Missing persisted subscription chat');
+                return info.thread;
+                """).map { print("Verified live subscription project chat:",$0) }
+        }
+        _ = try await evaluate("document.querySelector('#reviewBilling').click();return true")
         try await waitFor("document.querySelector('#reviewRun')?.disabled === false")
         _ = try await evaluate("""
             const field=document.querySelector('#reviewFocus');
@@ -71,8 +100,18 @@ extension Check {
             """)
         try await waitFor("document.querySelector('#reviewStatus')?.textContent.includes('complete') || !!document.querySelector('#reviewRun:not([disabled])')")
         _ = try await evaluate("""
+            if (!document.querySelector('.review-change input')) throw Error(document.querySelector('#reviewStatus').textContent);
+            document.querySelector('#reviewBilling').click();
+            if (!document.querySelector('#reviewApply').hidden && document.querySelector('#reviewResults').textContent.includes('Fixture passage'))
+                throw Error('Audio report shown in subscription mode');
+            document.querySelector('#reviewBilling').click();
+            return true;
+            """)
+        try await waitFor("document.querySelector('#reviewApply')?.textContent==='Apply 1 edit' && !document.querySelector('#reviewConnect').disabled")
+        _ = try await evaluate("""
             const button=document.querySelector('#reviewApply'), check=document.querySelector('.review-change input');
             if(!check || button.disabled || button.textContent!=='Apply 1 edit') throw Error(document.querySelector('#reviewStatus').textContent);
+            if(document.querySelector('#reviewBilling').getAttribute('aria-checked')!=='true') throw Error('Audio test outside paid mode');
             if(window.beforeReview!==await window.readReviewChart()) throw Error('Unaccepted edits saved');
             check.click();if(!button.disabled) throw Error('Empty selection was applicable');
             check.click();document.querySelector('.review-change button:last-child').click();

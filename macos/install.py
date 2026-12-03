@@ -42,6 +42,13 @@ with TemporaryDirectory(prefix=".tap4k-install-", dir=installed.parent) as folde
         if previous_id != new_id:
             run(["/usr/libexec/PlistBuddy", "-c", "Set :CFBundleIdentifier " + previous_id,
                  staged / "Contents/Info.plist"], check=True)
+            helper = staged / "Contents/XPCServices/CodexReview.xpc"
+            service_id = previous_id + ".review-service"
+            run(["plutil", "-replace", "Tap4KReviewService", "-string", service_id,
+                 staged / "Contents/Info.plist"], check=True)
+            run(["plutil", "-replace", "CFBundleIdentifier", "-string", service_id,
+                 helper / "Contents/Info.plist"], check=True)
+            run(["codesign", "--force", "--sign", "-", helper], check=True)
             run(["codesign", "--force", "--sign", "-", "--entitlements",
                  repo / "macos/entitlements.plist", staged], check=True)
         if identity(staged) != previous_id:
