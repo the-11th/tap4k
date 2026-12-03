@@ -17,12 +17,14 @@ import QuartzCore
 class PlayerWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, NSWindowDelegate {
     let window: NSWindow
     let web: WKWebView
+    let reviewer: BeatmapReviewer
     private var displayLink: CADisplayLink?
     private var wantsDisplayClock = false
     private var frameInFlight = false
     private var saves: [ObjectIdentifier: (staged: URL, destination: URL)] = [:]
 
-    init(resources: URL, store: WKWebsiteDataStore? = nil) {
+    init(resources: URL, store: WKWebsiteDataStore? = nil, reviewer: BeatmapReviewer? = nil) {
+        self.reviewer = reviewer ?? BeatmapReviewer()
         let config = WKWebViewConfiguration()
         config.websiteDataStore = store ?? .default()
         config.mediaTypesRequiringUserActionForPlayback = []
@@ -35,6 +37,8 @@ class PlayerWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDele
         let clockHandler = DisplayClockHandler()
         clockHandler.owner = self
         web.configuration.userContentController.add(clockHandler, name: "displayClock")
+        self.reviewer.window = window
+        web.configuration.userContentController.addScriptMessageHandler(self.reviewer, contentWorld: .page, name: "beatmapReview")
         window.delegate = self
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -86,11 +90,11 @@ class PlayerWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDele
 
     func windowDidChangeOcclusionState(_ notification: Notification) { updateDisplayClock() }
     func windowDidChangeScreen(_ notification: Notification) { updateDisplayClock() }
-    func windowWillClose(_ notification: Notification) { requestDisplayClock(false) }
+    func windowWillClose(_ notification: Notification) { reviewer.cancel(); requestDisplayClock(false) }
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        requestDisplayClock(false)
+        reviewer.cancel(); requestDisplayClock(false)
     }
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { requestDisplayClock(false) }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { reviewer.cancel(); requestDisplayClock(false) }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {

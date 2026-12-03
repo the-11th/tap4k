@@ -1,5 +1,5 @@
 // Measure attacks per channel before combining them so stereo phase cannot cancel a beat.
-export function analyze(samples, sr) {
+function measureAttacks(samples, sr) {
   const channels = Array.isArray(samples) ? samples : [samples];
   const hop = Math.max(1, Math.round(sr / 200)), rate = sr / hop;
   const length = channels[0].length, n = Math.ceil(length / hop);
@@ -52,6 +52,16 @@ export function analyze(samples, sr) {
     weights.set(index,env[f]);
     return index;
   });
+  return {peaks, weights, rate, waveform, bands, env, length, channels, hop};
+}
+
+export function reviewAttacks(samples, sr) {
+  const {peaks, weights, rate} = measureAttacks(samples,sr);
+  return peaks.map(p => [Math.round(1000*p/rate), Math.round(weights.get(p)*100)]);
+}
+
+export function analyze(samples, sr) {
+  const {peaks, weights, rate, waveform, bands, env, length, channels, hop} = measureAttacks(samples,sr);
   const timing = detectTiming(peaks, weights, rate);
   if (peaks.length >= 5 && timing.length <= 1 && (timing[0]?.confidence ?? 0) < .5) {
     const steady = steadyPulse(bands, rate, channels.length*hop, timing[0]?.bpm);

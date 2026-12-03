@@ -1,6 +1,6 @@
 # Tap4K
 
-Tap4K is a standalone 4K rhythm game and beatmap editor. The Mac app opens to **Song select**. Pick **Play** or **Edit**, select a song with ↑ and ↓, and press Enter. Play starts the chart. Edit opens the beat grid. The headphones button previews the song. Star ratings describe the base 4K chart. Your imported songs and edits stay on this Mac.
+Tap4K is a standalone 4K rhythm game and beatmap editor. The Mac app opens to **Song select**. Pick **Play** or **Edit**, select a song with ↑ and ↓, and press Enter. Play starts the chart. Edit opens the beat grid. The headphones button previews the song. Star ratings describe the base 4K chart. Your library and edits are saved on this Mac.
 
 During gameplay, press **Esc** to freeze the song and open the pause menu. **Resume** keeps your score and position. **Retry** restarts the chart. **Song select** leaves the run.
 
@@ -14,6 +14,14 @@ During gameplay, press **Esc** to freeze the song and open the pause menu. **Res
 6. **Export** downloads an .osz package with the song and chart, or a standalone .osu chart. New packages can include the selected hitsound. Export to back up your work before clearing app data.
 
 In **Edit mode**, select a song and choose **New beatmap** to name another difficulty. It opens as an empty chart with the selected beatmap’s timing points. To start from its notes as well, choose **Duplicate beatmap…**, name the copy, and edit it. The copy starts with an empty score history. Difficulties share the audio and cover and keep their own notes and local scores. Use the **Difficulty** selector under the artwork to switch charts. **Delete beatmap…** removes the selected difficulty and its local scores after confirmation. If it was the last difficulty, the song stays in the library as **Unmapped** and can be mapped again. **Delete song…** asks for confirmation before removing the song, all its difficulties, and their scores from this library.
+
+## Review a beatmap with audio
+
+In the Mac editor, open **Suggestions → Beatmap review…** and choose **Connect OpenAI…**. Enter an OpenAI API key with access to the audio model. Tap4K keeps the key in memory until you disconnect or quit. Reviews use API billing. [OpenAI audio model](https://developers.openai.com/api/docs/models/gpt-audio-1.5)
+
+Select a highlighted section, 12 seconds from the playhead, or the whole beatmap. You can give musical direction such as “keep the vocal pickups and check the repeating kick pattern.” **Review audio** sends short excerpts, their chart and timing context, and that instruction to OpenAI. Each excerpt includes up to one second of surrounding audio on either side. You can stop a whole-chart review between or during passages and keep its completed suggestions.
+
+The reviewer can suggest moving a note or held release, adding a missing single note, or keeping an intentional offbeat or vocal accent. **Listen** plays the original chart and **Preview edit** plays the proposed version over the same audio. A quieter hitsound marks held releases. Check the changes you want and choose **Apply**. **⌘Z** undoes the batch.
 
 ## Universal offset
 
@@ -41,7 +49,7 @@ The ten-agent hosting and architecture plan is in [PLAN.md](PLAN.md). Production
 
 ## Mac app
 
-Open **build/Tap4K.app** in Finder to run the standalone Mac version. Run `python3 macos/install.py` after building to install it in Applications. The installer preserves the storage identity of an existing installation so its library, scores and preferences stay available. It bundles the editor, four-key gameplay, demo audio and hitsounds, and uses the system WebKit renderer inside a Swift/AppKit window. All app resources load from the bundle. Imported music, beat detection and autosave stay on the Mac.
+Open **build/Tap4K.app** in Finder to run the standalone Mac version. Run `python3 macos/install.py` after building to install it in Applications. The installer preserves the storage identity of an existing installation so its library, scores and preferences stay available. It bundles the editor, four-key gameplay, demo audio and hitsounds, and uses the system WebKit renderer inside a Swift/AppKit window. All app resources load from the bundle. Music import, beat detection and autosave run locally.
 
 Use **File → Import** (⌘O) for an audio file or beatmap, **File → Export Beatmap** (⌘S) to save a chart or package, and **Tap4K → Settings** (⌘,) for calibration. To bring a website session across, export its .osz, import that file in the Mac app and enter your universal offset once.
 

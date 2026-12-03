@@ -168,7 +168,11 @@ import UniformTypeIdentifiers
         offline.allowFailover = false
         store.proxyConfigurations = [offline]
         let root = Bundle.main.resourceURL!.appendingPathComponent("Studio")
-        player = TestWindow(resources: root, store: store)
+        let testReview = ProcessInfo.processInfo.environment["TAP4K_TEST_REVIEW"] == "1"
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ReviewFixture.self]
+        let reviewer = testReview ? BeatmapReviewer(session:URLSession(configuration:config),key:"fixture") : nil
+        player = TestWindow(resources: root, store: store, reviewer: reviewer)
         let benchmark = ProcessInfo.processInfo.environment["TAP4K_TEST_FPS"] == "1"
         let testFullScreen = ProcessInfo.processInfo.environment["TAP4K_TEST_FULLSCREEN"] == "1"
         if ProcessInfo.processInfo.environment["TAP4K_TEST_MIN_WINDOW"] == "1" {
@@ -191,6 +195,7 @@ import UniformTypeIdentifiers
         player.open()
         NSApp.activate(ignoringOtherApps: true)
         try await waitFor("document.querySelector('#saveText')?.textContent === 'Saved locally'")
+        if testReview { try await checkBeatmapReview(); return }
         if benchmark {
             try await benchmarkPlayback(fullScreen: testFullScreen)
             if testFullScreen { try await toggleFullScreen(entering: false) }

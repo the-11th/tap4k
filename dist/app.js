@@ -1,3 +1,4 @@
+import {openBeatmapReview} from './review-panel.js';
 import {spacingSuggestions} from './spacing.js';
 import {endpointMove, translateSelection, alignmentSuggestions, alignNotes, moveToBeatLine, quantizeNotes, shiftSection} from './section-edit.js';
 import {clamp, id, partitionPoint, section, recordingDivision, snap, collision, recorded, fmt, grade, maniaRank, hitWindows, addPracticeScore, pointsFor, divisors, demoProject, serialize} from './core.js';
@@ -1533,6 +1534,25 @@ dialog.onclick = e => {
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
       dialog.close()
   }
+};
+const reviewBridge = window.webkit?.messageHandlers?.beatmapReview;
+$('reviewChart').hidden = !reviewBridge;
+$('reviewChart').onclick = () => {
+  if (!reviewBridge || busy || !buffer || s.mode!=='edit' || library?.visible) return;
+  pause();
+  const project=s.p, index=chartIndex(project);
+  const valid=()=>s.p===project && chartIndex(project)===index && s.mode==='edit' && !library?.visible;
+  let selection=s.sectionRange?.slice();
+  if(selection && s.sectionIds.size) {
+    for(const note of project.notes) if(s.sectionIds.has(note.id)) selection[1]=Math.max(selection[1],note.end??note.t);
+  }
+  openBeatmapReview({modal,bridge:reviewBridge,project,buffer,duration:s.duration,position:s.pos,
+    selection,isCurrent:valid,mixer:audio,kit:prefs.kit,apply:notes=>{
+      if(!valid()) return;
+      const before=snapshot();
+      project.notes=notes;commit(before);
+      msg('Beatmap review applied. Undo with ⌘Z.');
+    }});
 };
 function opts(arr, val) {
   return arr.map(v => '<option ' + (v === val ? 'selected' : '') + '>' + esc(v) + '</option>')
