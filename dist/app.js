@@ -1546,7 +1546,7 @@ $('reviewChart').onclick = () => {
   if(selection && s.sectionIds.size) {
     for(const note of project.notes) if(s.sectionIds.has(note.id)) selection[1]=Math.max(selection[1],note.end??note.t);
   }
-  openBeatmapReview({modal,bridge:reviewBridge,project,buffer,duration:s.duration,position:s.pos,
+  openBeatmapReview({modal,bridge:reviewBridge,project,buffer,media,duration:s.duration,position:s.pos,
     selection,isCurrent:valid,mixer:audio,kit:prefs.kit,apply:notes=>{
       if(!valid()) return;
       const before=snapshot();

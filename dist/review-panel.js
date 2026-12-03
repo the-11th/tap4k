@@ -1,10 +1,11 @@
+import {embeddedLyricCues} from './mp3-cover.js';
 import {fmt,id} from './core.js';
 import {parseReview, planReview, reviewClip, reviewContext, passageMs} from './beatmap-review.js';
 
 const laneNames=['D','F','J','K'];
-const actions={move:'Move note',release:'Move release',add:'Add note',keep:'Keep note'};
+const actions={line:'Move chord line',move:'Move note',release:'Move release',add:'Add note',keep:'Keep note'};
 
-export function openBeatmapReview({modal,bridge,project,buffer,duration,position,selection,isCurrent,apply,mixer,kit}) {
+export function openBeatmapReview({modal,bridge,project,buffer,media,duration,position,selection,isCurrent,apply,mixer,kit}) {
   modal('Beatmap review', `<section id="beatmapReview">
     <div class="review-controls"><label class="field">Review range<select id="reviewRange">
     <option value="cursor">12 seconds from playhead</option><option value="whole">Whole beatmap</option></select></label>
@@ -19,7 +20,7 @@ export function openBeatmapReview({modal,bridge,project,buffer,duration,position
   const el=id=>root.querySelector('#'+id), range=el('reviewRange'), focus=el('reviewFocus');
   const length=Math.round(duration), groups=[], checked=new Set();
   const valid=()=>root.isConnected && dialog.open && isCurrent();
-  let active=null, next=null, connected=false, voices=[], closed=false;
+  let lyricTimes, active=null, next=null, connected=false, voices=[], closed=false;
   if(selection) {
     range.add(new Option('Highlighted section','selection'),0);
     range.value='selection';
@@ -35,7 +36,7 @@ export function openBeatmapReview({modal,bridge,project,buffer,duration,position
     const [from,to]=bounds(), requests=Math.ceil((to-from)/passageMs);
     next=from; groups.length=0; checked.clear();
     el('reviewDisclosure').textContent=fmt(from,true)+' – '+fmt(to,true)+' · '+requests+' audio '+(requests===1?'request':'requests')+
-      '. Review sends each passage with up to one second of surrounding audio, note timing and your instructions to OpenAI using your API billing.';
+      '. Review sends each passage with up to one second of surrounding audio, note timing, timed lyric markers and your instructions to OpenAI using your API billing.';
     el('reviewStatus').textContent='';
     render();
   }
@@ -135,13 +136,18 @@ export function openBeatmapReview({modal,bridge,project,buffer,duration,position
     if(!valid() || active || !connected) return;
     const run=id(), [from,to]=bounds(); active=run; controls(); applyLabel();
     try {
+      lyricTimes??=embeddedLyricCues(media?.blob).catch(()=>[]);
+      const lyricCues=new Set(await lyricTimes);
+      // Mappers can supply additional vocal anchors in LRC timestamp notation.
+      for(const m of focus.value.matchAll(/\[(\d+):([0-5]\d)(?:[.](\d{1,3}))?\]/g))
+        lyricCues.add((Number(m[1])*60+Number(m[2]))*1000+Number((m[3]??'').padEnd(3,'0')));
       while(next<to && valid() && active===run) {
         const stopAt=Math.min(next+passageMs,to);
         const start=Math.max(0,next-1000), end=Math.min(length,stopAt+1000);
         el('reviewStatus').textContent='Listening to passage '+(1+groups.length)+' of '+Math.ceil((to-from)/passageMs);
         const {audio,attacks}=await reviewClip(buffer,start,end);
         if(!valid() || active!==run) return;
-        const context=reviewContext(project,next,stopAt,length,start,end,attacks);
+        const context=reviewContext(project,next,stopAt,length,start,end,attacks,[...lyricCues]);
         const text=await bridge.postMessage({action:'review',id:run,audio,
           context:JSON.stringify({...context,focus:focus.value.trim()})});
         if(!valid() || active!==run) return;

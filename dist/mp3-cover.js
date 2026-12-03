@@ -40,7 +40,7 @@ function picture(frame, short) {
   }
 }
 
-export function id3Pictures(tag, version, flags) {
+function* id3Frames(tag, version, flags, names) {
   if (version < 2 || version > 4 || (version === 2 && flags & 0x40)) return [];
   if (version < 4 && flags & 0x80) tag = deunsync(tag);
   const short = version === 2, header = short ? 6 : 10;
@@ -50,32 +50,66 @@ export function id3Pictures(tag, version, flags) {
     at = size(tag,0,4,version === 4) + (version === 3 ? 4 : 0);
     if (at < 4) return [];
   }
-  const images = [];
   while (at + header <= tag.length && tag[at]) {
     const name = ascii(tag,at,short ? 3 : 4);
     const length = short ? size(tag,at+3,3) : size(tag,at+4,4,version===4);
     const format = short ? 0 : tag[at+9];
     at += header;
     if (length < 0 || length > tag.length - at) break;
-    if (name === (short ? 'PIC' : 'APIC') && !(format & (version===4 ? 0x0c : 0xc0))) {
+    if (names.includes(name) && !(format & (version===4 ? 0x0c : 0xc0))) {
       let frame = tag.subarray(at,at+length);
       if (version===4 && (flags & 0x80 || format & 2)) frame = deunsync(frame);
       const group = format & (version===4 ? 0x40 : 0x20) ? 1 : 0;
       const indicator = version===4 && format & 1 ? 4 : 0;
-      const image = picture(frame.subarray(group+indicator),short);
-      if (image) images.push(image);
+      yield frame.subarray(group+indicator);
     }
     at += length;
   }
+}
+
+export function id3Pictures(tag, version, flags) {
+  const images = Array.from(id3Frames(tag,version,flags,['PIC','APIC']),frame=>picture(frame,version===2)).filter(Boolean);
   return images.sort((a,b) => Number(b.type===3) - Number(a.type===3));
 }
-export async function embeddedMp3Cover(file) {
+async function readTag(file) {
   const header = new Uint8Array(await file.slice(0,10).arrayBuffer());
   if (header.length !== 10 || ascii(header,0,3) !== 'ID3' || header[3]<2 || header[3]>4) return null;
   const length = size(header,6,4,true);
   if (length <= 0 || length > file.size - 10) return null;
   const tag = new Uint8Array(await file.slice(10,10+length).arrayBuffer());
-  for (const candidate of id3Pictures(tag, header[3], header[5])) {
+  return [tag, header[3], header[5]];
+}
+
+// SYLT/SLT lyric events carry either MPEG frame numbers or absolute milliseconds.
+// Only use lyric timestamps expressed in milliseconds; the text stays local.
+export async function embeddedLyricCues(file) {
+  if (!file) return [];
+  const tag = await readTag(file);
+  if (!tag) return [];
+  const cues = new Set();
+  for (const frame of id3Frames(...tag,['SYLT','SLT'])) {
+    if (frame.length<7 || frame[4]!==2 || frame[5]!==1 || frame[0]>3) continue;
+    const unit = frame[0]===1 || frame[0]===2 ? 2 : 1;
+    function afterText(start) {
+      for (let at=start;at+unit<=frame.length;at+=unit)
+        if (!frame[at] && (unit===1 || !frame[at+1])) return at+unit;
+      return frame.length;
+    }
+    let at=afterText(6);
+    while (at<frame.length) {
+      const stamp=afterText(at);
+      if (stamp+4>frame.length) break;
+      if (stamp>at+unit) cues.add(size(frame,stamp,4));
+      at=stamp+4;
+    }
+  }
+  return [...cues].sort((a,b)=>a-b);
+}
+
+export async function embeddedMp3Cover(file) {
+  const tag = await readTag(file);
+  if (!tag) return null;
+  for (const candidate of id3Pictures(...tag)) {
     const blob = new Blob([candidate.data], {type:candidate.mime});
     try {
       const image = await decodeCover(blob);
