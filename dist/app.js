@@ -308,7 +308,7 @@ function revert(from, to) {
 function schedule(withMedia = false) {
   if (!media) return;
   mediaDirty ||= withMedia;
-  $('saveText').textContent = 'Saving…';
+  $('saveText').textContent = 'Saving';
   const version = ++saveRev;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => flush(version), 220)
@@ -1654,7 +1654,7 @@ async function calibrate() {
       'Offset calibration',
       '<p>Listen for two beats, then tap <kbd>D</kbd> or the pad with eight clicks. Use the same headphones or speakers you play with.</p><div id="calDots" aria-hidden="true">' +
           Array.from({length: 8}, () => '<b></b>').join('') +
-          '</div><button id="tapPad" class="tapPad">Tap to the beat</button><output id="calStatus" role="status">Starting metronome…</output><div class="row"><button id="backOptions" class="btn">Back</button><button id="applyOffset" class="btn bright" disabled>Apply offset</button></div>');
+          '</div><button id="tapPad" class="tapPad">Tap to the beat</button><output id="calStatus" role="status">Starting metronome</output><div class="row"><button id="backOptions" class="btn">Back</button><button id="applyOffset" class="btn bright" disabled>Apply offset</button></div>');
   let frame, first, next = 0, lastBeat = -1, closed = false, recommendation = null;
   const errors = [], period = 500, ctx = audio().ctx, output = ctx.createGain();
   // The reference click stays audible even when gameplay hitsounds are muted.
@@ -1807,7 +1807,7 @@ async function detectTempo(button) {
   if (busy || !buffer || s.mode !== 'edit') return;
   pause();
   button.disabled = true;
-  button.textContent = 'Detecting…';
+  button.textContent = 'Detecting';
   try {
     const result = await analyzeBuffer(buffer);
     if (dialog.open !== fromDialog || !button.isConnected || s.p !== original || s.running ||
@@ -2045,7 +2045,7 @@ function chooseSongCover(details = activeDetails()) {
           coverPath(i) + '" alt=""><span>' + esc(name) + '</span></button>').join('') +
       '</div><p id="coverError" role="status" hidden></p><div class="cover-actions">' +
       '<button class="btn" id="adjustCover" type="button">Adjust current cover</button><input id="customCover" type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" hidden>' +
-      '<button class="btn bright" id="chooseCoverFile">Choose image…</button>' +
+      '<button class="btn bright" id="chooseCoverFile">Choose image</button>' +
       '<button class="btn" id="skipCover">Keep current cover</button></div>');
   $('skipCover').onclick = () => dialog.close();
   const gallery = dialog.querySelector('.cover-library');
@@ -2133,13 +2133,13 @@ async function doImport(files) {
   pause();
   busy = true;
   const prev = $('saveText').textContent;
-  $('saveText').textContent = 'Reading audio…';
+  $('saveText').textContent = 'Reading audio';
   try {
     await saveCurrentSong();
     const {p, media: m, detect} = await stageImport(files, chooseChart),
                         b = await audio().ctx.decodeAudioData(await m.blob.arrayBuffer());
-    $('saveText').textContent = 'Analyzing beats…';
-    if (detect) msg('Detecting BPM and tempo changes…');
+    $('saveText').textContent = 'Analyzing beats';
+    if (detect) msg('Detecting BPM and tempo changes');
     const result = await analyzeBuffer(b);
     if (detect) {
       if (result.points.length) p.points = result.points;

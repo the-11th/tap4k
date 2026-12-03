@@ -18,12 +18,12 @@ final class Application: NSObject, NSApplicationDelegate {
         let app = menu("Tap4K")
         app.addItem(withTitle: "About Tap4K", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         app.addItem(.separator())
-        app.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target = self
+        app.addItem(withTitle: "Settings", action: #selector(settings), keyEquivalent: ",").target = self
         app.addItem(.separator())
         app.addItem(withTitle: "Quit Tap4K", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let file = menu("File")
-        file.addItem(withTitle: "Import…", action: #selector(openChart), keyEquivalent: "o").target = self
-        file.addItem(withTitle: "Export Beatmap…", action: #selector(exportChart), keyEquivalent: "s").target = self
+        file.addItem(withTitle: "Import", action: #selector(openChart), keyEquivalent: "o").target = self
+        file.addItem(withTitle: "Export Beatmap", action: #selector(exportChart), keyEquivalent: "s").target = self
         file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         let edit = menu("Edit")
         for (name, action, key) in [("Cut","cut:","x"),("Copy","copy:","c"),("Paste","paste:","v"),("Select All","selectAll:","a")] {

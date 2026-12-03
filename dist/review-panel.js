@@ -8,7 +8,7 @@ export function openBeatmapReview({modal,bridge,project,buffer,duration,position
   modal('Beatmap review', `<section id="beatmapReview">
     <div class="review-controls"><label class="field">Review range<select id="reviewRange">
     <option value="cursor">12 seconds from playhead</option><option value="whole">Whole beatmap</option></select></label>
-    <button class="btn" id="reviewConnect">Connect OpenAI…</button></div>
+    <button class="btn" id="reviewConnect">Connect OpenAI</button></div>
     <label class="field">Mapper instructions <input id="reviewFocus" class="dialogbodyinput" maxlength="600" placeholder="Preserve the vocal pickups in the chorus"></label>
     <p id="reviewDisclosure"></p>
     <div class="cover-actions"><button class="btn bright" id="reviewRun">Review audio</button>
@@ -45,7 +45,7 @@ export function openBeatmapReview({modal,bridge,project,buffer,duration,position
     el('reviewRun').textContent=groups.length && next<to?'Continue review':'Review audio';
     el('reviewStop').hidden=!active;
     el('reviewConnect').disabled=!!active;
-    el('reviewConnect').textContent=connected?'OpenAI key…':'Connect OpenAI…';
+    el('reviewConnect').textContent=connected?'OpenAI key':'Connect OpenAI';
     range.disabled=focus.disabled=!!active;
   }
   function stopAudio() {
@@ -138,7 +138,7 @@ export function openBeatmapReview({modal,bridge,project,buffer,duration,position
       while(next<to && valid() && active===run) {
         const stopAt=Math.min(next+passageMs,to);
         const start=Math.max(0,next-1000), end=Math.min(length,stopAt+1000);
-        el('reviewStatus').textContent='Listening to passage '+(1+groups.length)+' of '+Math.ceil((to-from)/passageMs)+'…';
+        el('reviewStatus').textContent='Listening to passage '+(1+groups.length)+' of '+Math.ceil((to-from)/passageMs);
         const {audio,attacks}=await reviewClip(buffer,start,end);
         if(!valid() || active!==run) return;
         const context=reviewContext(project,next,stopAt,length,start,end,attacks);
