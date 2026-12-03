@@ -176,7 +176,7 @@ export class SongSelect {
     const request = this.loadPlays(key);
     this.selectedPlays = request;
     $('bestScore').textContent = $('bestAccuracy').textContent = $('bestCombo').textContent = '—';
-    $('playCount').textContent = 'Loading plays…';
+    $('playCount').textContent = 'Loading plays';
     try {
       const plays = await request;
       if (!this.visible || key !== this.selected || request !== this.selectedPlays) return;

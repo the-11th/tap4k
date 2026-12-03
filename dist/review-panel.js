@@ -9,7 +9,7 @@ export function openBeatmapReview({modal,bridge,project,buffer,duration,position
     <div class="switchrow"><label id="reviewBillingLabel">API billing</label><button type="button" class="switch" id="reviewBilling" role="switch" aria-checked="false" aria-labelledby="reviewBillingLabel"><b></b></button></div>
     <div class="review-controls"><label class="field">Review range<select id="reviewRange">
     <option value="cursor">12 seconds from playhead</option><option value="whole">Whole beatmap</option></select></label>
-    <button class="btn" id="reviewConnect">Connect ChatGPT…</button></div>
+    <button class="btn" id="reviewConnect">Connect ChatGPT</button></div>
     <label class="field">Mapper instructions <input id="reviewFocus" class="dialogbodyinput" maxlength="600" placeholder="Preserve the vocal pickups in the chorus"></label>
     <p id="reviewDisclosure"></p>
     <button class="btn" id="reviewChat" hidden>Open project chat ↗</button>
@@ -56,7 +56,7 @@ export function openBeatmapReview({modal,bridge,project,buffer,duration,position
     el('reviewRun').textContent=groups.length && next<to?'Continue review':(billed?'Review audio':'Review timing');
     el('reviewStop').hidden=!active;
     el('reviewConnect').disabled=!!active || connecting || (!billed && connected);
-    el('reviewConnect').textContent=billed?(connected?'OpenAI key…':'Connect OpenAI…'):(connecting?'Connecting…':connected?'ChatGPT connected':'Connect ChatGPT…');
+    el('reviewConnect').textContent=billed?(connected?'OpenAI key':'Connect OpenAI'):(connecting?'Connecting':connected?'ChatGPT connected':'Connect ChatGPT');
     range.disabled=focus.disabled=!!active;
   }
   function stopAudio() {
@@ -187,7 +187,7 @@ export function openBeatmapReview({modal,bridge,project,buffer,duration,position
       while(next<to && valid() && active===run) {
         const stopAt=Math.min(next+passageMs,to);
         const start=Math.max(0,next-1000), end=Math.min(length,stopAt+1000);
-        el('reviewStatus').textContent=(billed?'Listening to passage ':'Reviewing timing in passage ')+(1+groups.length)+' of '+Math.ceil((to-from)/passageMs)+'…';
+        el('reviewStatus').textContent=(billed?'Listening to passage ':'Reviewing timing in passage ')+(1+groups.length)+' of '+Math.ceil((to-from)/passageMs);
         const {audio,attacks}=await reviewClip(buffer,start,end,billed);
         if(!valid() || active!==run) return;
         const context=reviewContext(project,next,stopAt,length,start,end,attacks);
