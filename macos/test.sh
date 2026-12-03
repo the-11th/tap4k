@@ -13,7 +13,7 @@ cp macos/desktop.css "$qa/Contents/Resources/Studio/desktop.css"
 cp macos/Info.plist "$qa/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier app.tap4k.offlinecheck' "$qa/Contents/Info.plist"
 bash macos/build-review-service.sh "$qa" "$stage" "${TAP4K_CODEX_PROJECT:-$PWD}" app.tap4k.offlinecheck.review-service "$(uname -m)"
-xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -module-cache-path "${TMPDIR:-/tmp}/tap4k-swift-modules" macos/tests/{main,ReviewFixture}.swift macos/{PlayerWindow,BeatmapReviewer,CodexConnection,ReviewService,LocalResources}.swift -o "$qa/Contents/MacOS/Tap4K"
+xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -module-cache-path "${TMPDIR:-/tmp}/tap4k-swift-modules" macos/tests/{main,ReviewFixture}.swift macos/{PlayerWindow,BeatmapReviewer,CodexConnection,ReviewService,LocalBeatmaps,LocalResources}.swift -o "$qa/Contents/MacOS/Tap4K"
 codesign --force --sign - --entitlements macos/entitlements.plist "$qa"
 if [[ "${TAP4K_TEST_FINDER:-0}" == 1 ]]; then
   result="$stage/workflow.log"

@@ -27,6 +27,7 @@ class PlayerWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDele
         self.reviewer = reviewer ?? BeatmapReviewer()
         let config = WKWebViewConfiguration()
         config.websiteDataStore = store ?? .default()
+        config.userContentController.addScriptMessageHandler(LocalBeatmaps(store:config.websiteDataStore),contentWorld:.page,name:"localBeatmaps")
         config.mediaTypesRequiringUserActionForPlayback = []
         config.setURLSchemeHandler(LocalResources(root: resources), forURLScheme: LocalResources.scheme)
         web = WKWebView(frame: .zero, configuration: config)

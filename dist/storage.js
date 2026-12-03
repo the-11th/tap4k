@@ -1,3 +1,4 @@
+import {canSaveLocalFile,localCatalog,readLocalChart,writeLocalChart,retireLocalChart} from './local-beatmaps.js';
 import {maniaStars} from './difficulty.js';
 
 // Upgrades retain their signed app identity and its private WebKit storage origin.
@@ -41,9 +42,14 @@ function db() {
         plays.createIndex('song', 'songKey');
       }
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const database=request.result;
+      database.onversionchange=()=>{database.close();opening=null;};
+      database.onclose=()=>{opening=null;};
+      resolve(database);
+    };
     request.onerror = () => reject(request.error);
-  });
+  }).catch(error=>{opening=null;throw error;});
 }
 function completion(tx) {
   return new Promise((resolve, reject) => {
@@ -52,6 +58,18 @@ function completion(tx) {
   });
 }
 export async function restore(key) {
+  const files=await localCatalog();
+  if(key && files.has(key)) return readLocalChart(key);
+  let stored;
+  try { stored=await restoreIndexed(key); }
+  catch(error) { if(key || !files.size) throw error; }
+  if(!key && files.size) {
+    const active=stored?.chart?.p?.libraryKey;
+    if(!stored || files.has(active)) return readLocalChart(active && files.has(active)?active:[...files.keys()].at(-1));
+  }
+  return stored;
+}
+async function restoreIndexed(key) {
   const database = await db();
   if (!key) {
     const tx = database.transaction('studio'), studio = tx.objectStore('studio');
@@ -84,9 +102,21 @@ export async function restore(key) {
   }
   return {chart:chart.result, media:media.result};
 }
+let lastListing=[], lastDeleted=[];
 export async function listSongs() {
+  const files=await localCatalog();
+  try {lastListing=await listIndexedSongs();}
+  catch(error) {if(!files.size) throw error;}
+  const all=new Map(lastListing.map(row=>[row.key,row]));
+  for(const [key,row] of files) all.set(key,{...all.get(key),...row,artwork:row.artwork??all.get(key)?.artwork});
+  return [...all.values()].map(row=>{
+    const song=all.get(row.songId);
+    return song && song!==row ? {...row,title:song.title,artist:song.artist,artwork:song.artwork} : row;
+  });
+}
+async function listIndexedSongs() {
   const database = await db();
-  const tx = database.transaction(['songs','charts'], 'readwrite');
+  const tx = database.transaction(['songs','charts'], 'readonly');
   const songs = tx.objectStore('songs'), charts = tx.objectStore('charts');
   const entries = songs.getAll();
   entries.onsuccess = () => {
@@ -96,30 +126,46 @@ export async function listSongs() {
       request.onsuccess = () => {
         if (!request.result?.p?.notes) return;
         song.stars = maniaStars(request.result.p.notes);
-        songs.put(song,song.key);
       };
     }
   };
   await completion(tx);
-  const byKey = new Map(entries.result.map(entry => [entry.key,entry]));
-  return entries.result.map(entry => {
-    const root = byKey.get(entry.songId);
-    return root && root !== entry ? {...entry,title:root.title,artist:root.artist,artwork:root.artwork} : entry;
-  });
+  return entries.result;
 }
-export async function persist(chart, media, summary, makeActive = true) {
+class RemovedBeatmap extends Error {}
+export async function persist(chart, media, summary, makeActive=true, options={}) {
+  const files=await localCatalog(), key=summary.key, recovering=files.has(key);
+  if(recovering && !options.force) {
+    await writeLocalChart(chart,summary,media);
+    return;
+  }
+  try {
+    const assets=recovering ? media??(await readLocalChart(key)).media : media;
+    await persistIndexed(chart,assets,summary,makeActive);
+  } catch(error) {
+    if(!canSaveLocalFile || error instanceof RemovedBeatmap) throw error;
+    const assets=media ?? (recovering ? undefined : options.fallbackMedia);
+    if(!recovering && !assets?.blob) throw error;
+    await writeLocalChart(chart,summary,assets);
+    return;
+  }
+  if(recovering) await retireLocalChart(key);
+}
+async function persistIndexed(chart, media, summary, makeActive) {
   const tx = (await db()).transaction(['studio', 'charts', 'media', 'songs'], 'readwrite');
   const studio = tx.objectStore('studio');
   const songs = tx.objectStore('songs'), songId = chart.p.songId || summary.key;
+  let removedMap=false;
   const removed = studio.get('deletedSongs'), deletedChart = studio.get('deletedBeatmap:'+summary.key);
   deletedChart.onsuccess = () => {
-    if (removed.result?.includes(songId) || (deletedChart.result && !chart.p.songOnly)) { tx.abort(); return; }
+    if (removed.result?.includes(songId) || (deletedChart.result && !chart.p.songOnly)) { removedMap=true;tx.abort();return; }
     tx.objectStore('charts').put(chart, summary.key);
     songs.put(songId === summary.key ? summary : {...summary,artwork:undefined}, summary.key);
     if (songId !== summary.key) {
       const root = songs.get(songId);
       root.onsuccess = () => {
         if (!root.result) { tx.abort(); return; }
+        if (media === undefined && root.result.title === summary.title && root.result.artist === summary.artist) return;
         songs.put({...root.result, title:summary.title, artist:summary.artist,
                    artwork:summary.artwork}, songId);
       };
@@ -129,10 +175,16 @@ export async function persist(chart, media, summary, makeActive = true) {
     studio.delete('chart');
     studio.delete('media');
   };
-  await completion(tx);
+  try {await completion(tx);}
+  catch(error) {if(removedMap) throw new RemovedBeatmap('This difficulty has been deleted.');throw error;}
 }
 
 export async function deletedSongs() {
+  try {lastDeleted=await indexedDeletedSongs();}
+  catch(error) {if(!(await localCatalog()).size) throw error;}
+  return lastDeleted;
+}
+async function indexedDeletedSongs() {
   const tx = (await db()).transaction('studio');
   const request = tx.objectStore('studio').get('deletedSongs');
   await completion(tx);
@@ -147,7 +199,15 @@ function removeChartScores(tx, key) {
   };
 }
 
+async function recoverForDeletion(key) {
+  const entry=(await localCatalog()).get(key);
+  if(!entry) return;
+  const {chart,media}=await readLocalChart(key);
+  await persistIndexed(chart,media,{...entry,artwork:media.artwork??entry.artwork},false);
+  await retireLocalChart(key);
+}
 export async function deleteBeatmap(key) {
+  await recoverForDeletion(key);
   const tx = (await db()).transaction(['songs','charts','plays','studio'], 'readwrite');
   const songs = tx.objectStore('songs'), charts = tx.objectStore('charts'), studio = tx.objectStore('studio');
   const entries = songs.getAll(), active = studio.get('active'), target = charts.get(key);
@@ -180,6 +240,7 @@ export async function deleteBeatmap(key) {
 }
 
 export async function deleteSong(songId) {
+  for(const [key,row] of await localCatalog()) if((row.songId||key)===songId) await recoverForDeletion(key);
   const tx = (await db()).transaction(['songs','charts','media','plays','studio'], 'readwrite');
   const songs = tx.objectStore('songs'), studio = tx.objectStore('studio');
   const entries = songs.getAll(), removed = studio.get('deletedSongs');

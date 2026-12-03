@@ -90,7 +90,7 @@ const s = {
 let sound, buffer, media,
     history = [], future = [], drag = null, saveTimer, saveRev = 0, mediaDirty = false, busy = true,
     initial = true, saveChain = Promise.resolve(), dirty = false, toastTimer, starting = false;
-let pendingPlay = Promise.resolve();
+let pendingPlay = Promise.resolve(), saveError=null;
 let assets = {samples: new Map()}, lastChord = null;
 const recordHints = new Map();
 const recentAttacks = [];
@@ -313,25 +313,37 @@ function schedule(withMedia = false) {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => flush(version), 220)
 }
-function flush(version = saveRev) {
+function flush(version = saveRev, force = false) {
   if (!media || initial) return;
   clearTimeout(saveTimer);
   const p = structuredClone(s.p);
   delete p._velocity;
   const key = p.libraryKey;
   const summary = songSummary(key, p, s.duration, media.artwork || bundledSongs.get(p.songId || key)?.artwork, currentRating());
-  const chart = {version: 1, p, pos: now(), mode: s.mode, peaks: s.peaks}, m = mediaDirty ? media : undefined;
-  mediaDirty = false;
-  saveChain = saveChain.catch(() => {})
-                  .then(() => persist(chart, m, summary))
-                  .then(() => {
-                    if (version === saveRev) $('saveText').textContent = 'Saved locally'
-                  })
-                  .catch(() => {
-                    if (m) mediaDirty = true;
-                    $('saveText').textContent = 'Export to save';
-                    msg('Browser storage unavailable. Export your map to keep a copy.')
-                  })
+  const chart = {version: 1, p, pos: now(), mode: s.mode, peaks: s.peaks};
+  const assets=media;
+  saveChain=saveChain.then(async()=>{
+    if(version!==saveRev || assets!==media) return;
+    const withMedia=mediaDirty;
+    mediaDirty=false;
+    try {
+      await persist(chart,withMedia||force?assets:undefined,summary,true,{force,fallbackMedia:assets});
+      if(force) {
+        const saved=await restore(key);
+        if(saved?.chart?.p?.libraryKey!==key || !saved.media?.blob || saved.media.blob.size!==assets.blob.size || JSON.stringify(saved.chart.p.notes)!==JSON.stringify(p.notes) ||
+            JSON.stringify(saved.chart.p.points)!==JSON.stringify(p.points))
+          throw Error('The saved difficulty could not be verified.');
+      }
+      if(version===saveRev) {saveError=null;$('saveText').textContent='Saved locally';}
+    } catch(error) {
+      if(assets===media) mediaDirty ||= withMedia;
+      if(version===saveRev) {
+        saveError=error || Error('The local storage transaction failed.');
+        $('saveText').textContent='Save failed';
+        msg('Could not save this difficulty. '+(desktop?'Use Save & return to retry.':saveError.message));
+      }
+    }
+  });
 }
 async function prepareAssets(m, p) {
   const next = await loadMediaAssets(m, p, audio().ctx);
@@ -372,6 +384,7 @@ function setProject(p, m, b, peaks, pos, mode = 'edit') {
   clearSection();
   s.p = p;
   media = m;
+  saveError=null;
   buffer = b;
   s.duration = b.duration * 1000;
   s.peaks = peaks;
@@ -1999,7 +2012,7 @@ async function saveSongDetails(details, changes, mediaChanges, artLabel) {
     const song = library.entries.find(entry => entry.key === key);
     const next = {...p,...changes}, nextMedia = {...m,...mediaChanges};
     const summary = songSummary(key,next,song.duration,nextMedia.artwork || bundledSongs.get(p.songId || key)?.artwork);
-    await persist({...chart,p:next}, mediaChanges || details.needsMedia ? nextMedia : undefined,summary,false);
+    await persist({...chart,p:next}, mediaChanges || details.needsMedia ? nextMedia : undefined,summary,false,{fallbackMedia:nextMedia});
   } else {
     Object.assign(p,changes);
     if (mediaChanges) {
@@ -2443,19 +2456,24 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 window.addEventListener('pagehide', () => flush());
-async function saveCurrentSong() {
+async function saveCurrentSong(force=false) {
   if (!media || initial) return;
-  flush();
-  await saveChain;
-  if ($('saveText').textContent === 'Export to save') throw Error('Export the current beatmap before switching songs.');
+  // A final edit can arrive while a previous write is in flight.
+  let revision;
+  do {
+    revision=saveRev;
+    flush(revision,force);
+    await saveChain;
+  } while(revision!==saveRev);
+  if(saveError) throw Error('Beatmap save failed. '+(saveError.message||'Check available storage and retry.'));
 }
-async function showSongSelect() {
+async function showSongSelect(force=false) {
   if (busy || !library || library.visible || pauseScreen.open || s.running === 'practice') return;
   pause();
   sectionAction = null;
   busy=true;
   try {
-    await saveCurrentSong();
+    await saveCurrentSong(force===true);
     await reloadLibrary(s.p.libraryKey);
     document.title='Song select · Tap4K';
   } catch(e) { msg(e.message) }
@@ -2526,7 +2544,7 @@ function createDifficulty(duplicate) {
       if (p.sections) delete p.sections.HitObjects;
       await prepareAssets(track.m,p);
       await persist({version:1,p,pos:0,mode:'edit',peaks:track.peaks},undefined,
-          songSummary(p.libraryKey,p,track.b.duration*1000,track.m.artwork || bundledSongs.get(songId)?.artwork));
+          songSummary(p.libraryKey,p,track.b.duration*1000,track.m.artwork || bundledSongs.get(songId)?.artwork),true,{fallbackMedia:track.m});
       dialog.close();
       library.hide();
       setProject(p,track.m,track.b,track.peaks,0,'edit');
@@ -2606,7 +2624,7 @@ async function readSong(key) {
   const sameAudio = buffer && (p.songId || key) === (s.p.songId || s.p.libraryKey);
   const b = sameAudio ? buffer : await audio().ctx.decodeAudioData(await m.blob.arrayBuffer());
   p.libraryKey=key;
-  return {p,m,b,peaks:saved?.chart.peaks || waveformPeaks(b),pos:saved?.chart.pos || 0};
+  return {p,m,b,peaks:saved?.chart.peaks || waveformPeaks(b),pos:saved?.chart.pos || 0,needsMedia:!saved?.media?.blob};
 }
 async function openLibrarySong(key,target) {
   if (busy || !library?.visible || target !== s.mode) return;
@@ -2618,7 +2636,7 @@ async function openLibrarySong(key,target) {
     if(track.p!==s.p) {
       await prepareAssets(track.m,track.p);
       setProject(track.p,track.m,track.b,track.peaks,target==='edit'?track.pos:0,target);
-      schedule(!track.p.songId);
+      schedule(track.needsMedia);
     } else mode(target);
     library.hide();
     if(target==='practice') seek(0);
@@ -2654,6 +2672,8 @@ async function previewLibrarySong(key) {
 }
 function updateDesktopScene(practice) {
   const selecting = !!library?.visible;
+  $('saveBeatmap').hidden=selecting || practice;
+  $('saveBeatmap').disabled=busy;
   $('dockSongs').hidden = selecting;
   $('dockPlay').hidden = !selecting;
   $('dockEdit').hidden = !selecting;
@@ -2680,15 +2700,14 @@ if (desktop) {
     return playsForSong(key);
   });
   $('gameDock').hidden=false;
-  $('dockSongs').onclick=showSongSelect;
+  $('dockSongs').onclick=()=>showSongSelect();
+  $('saveBeatmap').onclick=()=>showSongSelect(true);
   $('songScores').onclick=showLocalScores;
   for(const [dock,id] of [['dockPlay','playTab'],['dockEdit','editorTab'],['dockSettings','settings'],['dockImport','importBtn'],['dockExport','exportBtn']])
     $(dock).onclick=()=>$(id).click();
   window.tap4kSaveBeforeQuit = async () => {
     blur();
-    flush();
-    await Promise.all([saveChain, pendingPlay]);
-    if ($('saveText').textContent === 'Export to save') throw Error('Export the beatmap to keep a copy.');
+    await Promise.all([saveCurrentSong(),pendingPlay]);
   };
 }
 const fps = new FrameRateCounter($('fps'));
@@ -2730,7 +2749,7 @@ async function boot() {
         const track = await readSong(library.selected);
         await prepareAssets(track.m,track.p);
         setProject(track.p,track.m,track.b,track.peaks,track.pos,'practice');
-        mediaDirty = true;
+        mediaDirty = !!track.needsMedia;
       }
       $('saveText').textContent = 'Saved locally';
       return;
