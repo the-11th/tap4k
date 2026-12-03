@@ -1,3 +1,4 @@
+import {setDropdownValue} from './dropdowns.js';
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
 export function cropBounds(width, height, draft) {
@@ -81,7 +82,7 @@ export function editCoverCrop({modal, image, original, saved, project, onSave, o
       if (canvas === stage) ctx.drawImage(image, r.x, r.y, r.w, r.h, 0, 0, w, h);
       else ctx.drawImage(stage, 0, 0);
     }
-    mode.value = draft.full ? 'full' : 'square';
+    setDropdownValue(mode, draft.full ? 'full' : 'square');
     zoom.disabled = draft.full || maxZoom === 1;
     zoom.value = draft.zoom;
     byId('cropScale').value = draft.full ? '—' : Math.round(draft.zoom * 100) + '%';
