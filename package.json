@@ -1,5 +1,6 @@
 {
   "name": "tap4k",
+  "version": "1.4.0",
   "private": true,
   "type": "module",
   "scripts": {

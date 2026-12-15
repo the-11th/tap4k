@@ -1,5 +1,13 @@
 # Tap4K
 
+[**Download Tap4K 1.4 for Mac**](https://github.com/the-11th/tap4k/releases/download/v1.4.0/Tap4K-1.4.0-macOS.dmg) · macOS 14 or later · Apple silicon and Intel · [Release notes and checksum](https://github.com/the-11th/tap4k/releases/tag/v1.4.0)
+
+Open the disk image, drag **Tap4K** to **Applications**, then open Tap4K from Applications. To update a previous public version, quit it first and choose **Replace** when Finder asks. The app stores songs and scores separately. No build tools or account are needed to play.
+
+The app is ad-hoc signed without Apple notarization. If macOS says it cannot verify the developer, check that you downloaded the official release above. If you trust it, follow [Apple’s first-launch instructions](https://support.apple.com/en-us/102445) under **System Settings → Privacy & Security → Open Anyway**.
+
+## Play or edit
+
 Tap4K is a standalone 4K rhythm game and beatmap editor. The Mac app opens to **Song select**. Pick **Play** or **Edit**, select a song with ↑ and ↓, and press Enter. Play starts the chart. Edit opens the beat grid. The headphones button previews the song. Star ratings describe the base 4K chart. Your library and edits are saved on this Mac.
 
 During gameplay, press **Esc** to freeze the song and open the pause menu. **Resume** keeps your score and position. **Retry** restarts the chart. **Song select** leaves the run.
@@ -7,7 +15,7 @@ During gameplay, press **Esc** to freeze the song and open the pause menu. **Res
 ## Get started
 
 - **Browser**. Run `python3 -m http.server 4173 --bind 127.0.0.1 --directory dist` in the repository root. Open [the editor](http://127.0.0.1:4173). Keep the same address for future visits because saves are scoped to the browser origin.
-- **Mac**. Run `./macos/build.sh` with Apple's Command Line Tools installed, then open `build/Tap4K.app`. The app includes the song library and optional audio review.
+- **Mac**. Use the [Mac download](https://github.com/the-11th/tap4k/releases/latest) for the song library and optional audio review. To build from source, see [Mac app](#mac-app).
 - **Backup**. Export an .osz file to keep a portable copy of the chart and its audio. The browser and Mac app have separate libraries.
 
 ## Map a song
@@ -81,7 +89,7 @@ Use **File → Import** (⌘O) for an audio file or beatmap, **File → Export B
 
 During gameplay and editor playback, the bottom-right FPS counter measures completed playfield draws over half-second intervals. Tap4K requests the active screen’s maximum refresh rate while the chart is moving. The renderer keeps the lanes and receptors on a cached Retina layer and redraws the visible notes and beat lines on a narrow canvas above it. Audio playback and hit judgements use the audio clock independently of the drawing rate. Run `TAP4K_TEST_FPS=1 ./macos/test.sh` for a 25-second foreground benchmark with a dense chart, DFJK input, and a separate test library. Add `TAP4K_TEST_FULLSCREEN=1` to run the same benchmark in native macOS fullscreen.
 
-The universal binary targets macOS 14 or later on Apple silicon and Intel. With Apple's Command Line Tools installed, run `./macos/build.sh` to rebuild or `./macos/test.sh` to run the offline Mac integration check. The local build uses an ad-hoc signature. Public distribution would require Developer ID signing and notarization for the usual Gatekeeper experience.
+The universal binary targets macOS 14 or later on Apple silicon and Intel. With Apple's Command Line Tools installed, run `./macos/build.sh` to rebuild or `./macos/test.sh` to run the offline Mac integration check. To package the build as a disk image, run `uv run macos/package.py`. This uses an isolated packaging dependency and writes the image and its SHA-256 checksum to `build/`.
 
 Completed plays are stored locally per beatmap. Select a beatmap to see its highest score, highest accuracy and longest combo beneath the artwork. Once a play is saved, click **Personal bests** to see the local rankings. **Score** orders plays by points, then grade. **Date completed** shows the newest plays first. Expand a row for accuracy, combo, playback settings and judgement counts.
 
