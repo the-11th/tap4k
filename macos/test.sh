@@ -20,6 +20,10 @@ if [[ "${TAP4K_TEST_FINDER:-0}" == 1 ]]; then
   open -n -W --stdout "$result" --stderr "$result" --env TAP4K_TEST_REVIEW=1 --env TAP4K_TEST_BACKGROUND=1 "$qa"
   cat "$result"
   grep -q 'Mac offline workflow passed' "$result"
+elif [[ "${TAP4K_TEST_LOCAL_SAVE:-0}" == 1 ]]; then
+  export TAP4K_TEST_STORE="$(uuidgen)"
+  "$qa/Contents/MacOS/Tap4K"
+  TAP4K_TEST_REOPEN=1 "$qa/Contents/MacOS/Tap4K"
 else
   "$qa/Contents/MacOS/Tap4K"
 fi

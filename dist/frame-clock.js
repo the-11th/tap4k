@@ -19,7 +19,7 @@ export class FrameClock {
 
   requestFallback() {
     if (this.pending !== null || this.host.performance.now() - this.lastNative < 100) return;
-    const id = this.host.requestAnimationFrame(time => {
+    const id = this.host.requestAnimationFrame((time) => {
       if (this.pending !== id) return; // A native frame may have superseded this callback.
       this.pending = null;
       this.draw(time);
@@ -37,7 +37,9 @@ export class FrameClock {
     } else {
       this.host.clearInterval(this.watchdog);
     }
-    try { this.bridge.postMessage(active); } catch {}
+    try {
+      this.bridge.postMessage(active);
+    } catch {}
     this.requestFallback();
   }
 }
@@ -66,7 +68,7 @@ export class FrameRateCounter {
     this.frames++;
     const elapsed = time - this.start;
     if (elapsed < 500) return;
-    const reading = Math.round(this.frames * 1000 / elapsed) + ' FPS';
+    const reading = Math.round((this.frames * 1000) / elapsed) + ' FPS';
     if (reading !== this.label.textContent) this.label.textContent = reading;
     this.start = time;
     this.frames = 0;

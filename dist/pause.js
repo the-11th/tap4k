@@ -1,5 +1,5 @@
 // Keep the frozen playfield visible behind the keyboard-accessible pause menu.
-export function createPauseScreen({resume, retry, leave, desktop}) {
+export function createPauseScreen({ resume, retry, leave, desktop, resolve }) {
   const screen = document.createElement('dialog');
   screen.id = 'pauseScreen';
   screen.setAttribute('aria-labelledby', 'pauseHeading');
@@ -16,30 +16,37 @@ export function createPauseScreen({resume, retry, leave, desktop}) {
       </nav>
     </section>`;
   document.body.append(screen);
-  const action = callback => () => {screen.close(); callback()};
+  const action = (callback) => () => {
+    screen.close();
+    callback();
+  };
   screen.querySelector('#pauseResume').onclick = action(resume);
   screen.querySelector('#pauseRetry').onclick = action(retry);
   screen.querySelector('#pauseLeave').onclick = action(leave);
-  screen.addEventListener('cancel', event => {
-    event.preventDefault();
-    screen.querySelector('#pauseResume').click();
-  });
-  screen.addEventListener('keydown', event => {
-    if (event.code === 'ArrowDown' || event.code === 'ArrowUp') {
+  screen.addEventListener('cancel', (event) => event.preventDefault());
+  screen.addEventListener('keydown', (event) => {
+    const command = resolve(event);
+    if (command === 'pause') {
+      event.preventDefault();
+      if (!event.repeat) screen.querySelector('#pauseResume').click();
+    }
+    if (command === 'pauseDown' || command === 'pauseUp') {
       event.preventDefault();
       const buttons = [...screen.querySelectorAll('button')];
       const index = buttons.indexOf(document.activeElement);
-      const step = event.code === 'ArrowDown' ? 1 : -1;
+      const step = command === 'pauseDown' ? 1 : -1;
       buttons[(index + step + buttons.length) % buttons.length].focus();
       return;
     }
-    if (event.code === 'KeyR' && !event.metaKey && !event.ctrlKey && !event.repeat) {
+    if (command === 'retry' && !event.repeat) {
       event.preventDefault();
       screen.querySelector('#pauseRetry').click();
     }
   });
   return {
-    get open() { return screen.open },
+    get open() {
+      return screen.open;
+    },
     show(title, summary, progress) {
       if (screen.open) return;
       screen.querySelector('#pauseSong').textContent = title;
@@ -47,6 +54,6 @@ export function createPauseScreen({resume, retry, leave, desktop}) {
       screen.querySelector('.pause-progress b').style.transform = 'scaleX(' + progress + ')';
       screen.showModal();
       screen.querySelector('#pauseResume').focus();
-    }
+    },
   };
 }

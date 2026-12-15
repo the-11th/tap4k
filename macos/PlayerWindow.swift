@@ -1,14 +1,16 @@
 import AppKit
-import WebKit
-import UniformTypeIdentifiers
+import CoreAudio
 import QuartzCore
+import UniformTypeIdentifiers
+import WebKit
 
 // WKUserContentController retains handlers; keep the window ownership one-way.
 @MainActor private final class DisplayClockHandler: NSObject, WKScriptMessageHandler {
     weak var owner: PlayerWindow?
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, message.frameInfo.request.url == LocalResources.home,
-              let active = message.body as? Bool else { return }
+            let active = message.body as? Bool
+        else { return }
         owner?.requestDisplayClock(active)
     }
 }
@@ -22,25 +24,32 @@ class PlayerWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDele
     private var displayLink: CADisplayLink?
     private var wantsDisplayClock = false
     private var frameInFlight = false
+    private var outputAddress = AudioObjectPropertyAddress(
+        mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+        mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+    private var outputListener: AudioObjectPropertyListenerBlock?
     private var saves: [ObjectIdentifier: (staged: URL, destination: URL)] = [:]
 
     init(resources: URL, store: WKWebsiteDataStore? = nil, reviewer: BeatmapReviewer? = nil) {
         self.reviewer = reviewer ?? BeatmapReviewer()
         let config = WKWebViewConfiguration()
         config.websiteDataStore = store ?? .default()
-        config.userContentController.addScriptMessageHandler(LocalBeatmaps(store:config.websiteDataStore),contentWorld:.page,name:"localBeatmaps")
+        config.userContentController.addScriptMessageHandler(
+            LocalBeatmaps(store: config.websiteDataStore), contentWorld: .page, name: "localBeatmaps")
         config.mediaTypesRequiringUserActionForPlayback = []
         config.setURLSchemeHandler(LocalResources(root: resources), forURLScheme: LocalResources.scheme)
         web = WKWebView(frame: .zero, configuration: config)
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 760),
-                          styleMask: [.titled, .closable, .resizable, .miniaturizable],
-                          backing: .buffered, defer: false)
+        window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1120, height: 760),
+            styleMask: [.titled, .closable, .resizable, .miniaturizable],
+            backing: .buffered, defer: false)
         super.init()
         let clockHandler = DisplayClockHandler()
         clockHandler.owner = self
         web.configuration.userContentController.add(clockHandler, name: "displayClock")
         self.reviewer.window = window
-        web.configuration.userContentController.addScriptMessageHandler(self.reviewer, contentWorld: .page, name: "beatmapReview")
+        web.configuration.userContentController.addScriptMessageHandler(
+            self.reviewer, contentWorld: .page, name: "beatmapReview")
         window.delegate = self
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -52,6 +61,42 @@ class PlayerWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDele
         window.contentView = web
         window.center()
         window.setFrameAutosaveName("Tap4K.MainWindow")
+        let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            Task { @MainActor in self?.audioRouteChanged() }
+        }
+        if AudioObjectAddPropertyListenerBlock(
+            AudioObjectID(kAudioObjectSystemObject), &outputAddress,
+            .main, listener) == noErr
+        {
+            outputListener = listener
+        }
+        // The display can sleep for hours while the Mac itself stays awake.
+        for event in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(
+                self, selector: #selector(audioRouteChanged),
+                name: event, object: nil)
+        }
+    }
+
+    @objc private func audioRouteChanged() {
+        // A single wake often reports both notifications and a device change.
+        // Rebuild once, after Core Audio finishes choosing the default device.
+        NSObject.cancelPreviousPerformRequests(
+            withTarget: self, selector: #selector(refreshAudio), object: nil)
+        perform(#selector(refreshAudio), with: nil, afterDelay: 0.2, inModes: [.common])
+    }
+
+    @objc private func refreshAudio() {
+        web.evaluateJavaScript("window.dispatchEvent(new Event('tap4kaudioroutechange')); true")
+    }
+
+    deinit {
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        if let outputListener {
+            AudioObjectRemovePropertyListenerBlock(
+                AudioObjectID(kAudioObjectSystemObject), &outputAddress,
+                .main, outputListener)
+        }
     }
 
     func reveal() {
@@ -79,7 +124,8 @@ class PlayerWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDele
 
     private func updateDisplayClock() {
         guard wantsDisplayClock, window.occlusionState.contains(.visible), !window.isMiniaturized,
-              let screen = window.screen else {
+            let screen = window.screen
+        else {
             displayLink?.invalidate()
             displayLink = nil
             return
@@ -90,8 +136,9 @@ class PlayerWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDele
             link.add(to: .main, forMode: .common)
         }
         let maxRate = Float(max(1, screen.maximumFramesPerSecond))
-        displayLink?.preferredFrameRateRange = CAFrameRateRange(minimum: maxRate,
-                                                               maximum: maxRate, preferred: maxRate)
+        displayLink?.preferredFrameRateRange = CAFrameRateRange(
+            minimum: maxRate,
+            maximum: maxRate, preferred: maxRate)
     }
 
     @objc private func displayFrame(_ sender: CADisplayLink) {
@@ -104,23 +151,36 @@ class PlayerWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDele
 
     func windowDidChangeOcclusionState(_ notification: Notification) { updateDisplayClock() }
     func windowDidChangeScreen(_ notification: Notification) { updateDisplayClock() }
-    func windowWillClose(_ notification: Notification) { reviewer.cancel(); requestDisplayClock(false) }
-    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        reviewer.cancel(); requestDisplayClock(false)
+    func windowWillClose(_ notification: Notification) {
+        reviewer.cancel()
+        requestDisplayClock(false)
     }
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { reviewer.cancel(); requestDisplayClock(false) }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        reviewer.cancel()
+        requestDisplayClock(false)
+    }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        reviewer.cancel()
+        requestDisplayClock(false)
+    }
 
-    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
-                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+    func webView(
+        _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+    ) {
         if action.shouldPerformDownload, action.request.url?.scheme == "blob" {
             decisionHandler(.download)
         } else {
-            decisionHandler(action.request.url == LocalResources.home && action.targetFrame?.isMainFrame == true ? .allow : .cancel)
+            decisionHandler(
+                action.request.url == LocalResources.home && action.targetFrame?.isMainFrame == true
+                    ? .allow : .cancel)
         }
     }
 
-    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
-                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+    func webView(
+        _ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+        initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void
+    ) {
         // WKOpenPanelParameters omits the HTML input's accepted file types.
         webView.evaluateJavaScript("!!document.querySelector('dialog[open] #customCover')") { value, _ in
             let panel = NSOpenPanel()
@@ -137,18 +197,24 @@ class PlayerWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDele
     }
 
     func presentImportPanel(_ panel: NSOpenPanel, completionHandler: @escaping ([URL]?) -> Void) {
-        panel.beginSheetModal(for: window) { response in completionHandler(response == .OK ? panel.urls : nil) }
+        panel.beginSheetModal(for: window) { response in completionHandler(response == .OK ? panel.urls : nil)
+        }
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
         download.delegate = self
     }
 
-    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
-                  suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
+    func download(
+        _ download: WKDownload, decideDestinationUsing response: URLResponse,
+        suggestedFilename: String, completionHandler: @escaping (URL?) -> Void
+    ) {
         let filename = (suggestedFilename as NSString).lastPathComponent
         chooseExportDestination(filename: filename) { [self] destination in
-            guard let destination else { completionHandler(nil); return }
+            guard let destination else {
+                completionHandler(nil)
+                return
+            }
             let staged = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             saves[ObjectIdentifier(download)] = (staged, destination)
             completionHandler(staged)
@@ -158,7 +224,9 @@ class PlayerWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDele
     func chooseExportDestination(filename: String, completion: @escaping (URL?) -> Void) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = filename
-        if let type = UTType(filenameExtension: (filename as NSString).pathExtension) { panel.allowedContentTypes = [type] }
+        if let type = UTType(filenameExtension: (filename as NSString).pathExtension) {
+            panel.allowedContentTypes = [type]
+        }
         panel.beginSheetModal(for: window) { response in completion(response == .OK ? panel.url : nil) }
     }
 
@@ -171,13 +239,18 @@ class PlayerWindow: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDele
         } catch { NSAlert(error: error).beginSheetModal(for: window) }
     }
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
-        if let save = saves.removeValue(forKey: ObjectIdentifier(download)) { try? FileManager.default.removeItem(at: save.staged) }
-        if (error as NSError).code != NSURLErrorCancelled { NSAlert(error: error).beginSheetModal(for: window) }
+        if let save = saves.removeValue(forKey: ObjectIdentifier(download)) {
+            try? FileManager.default.removeItem(at: save.staged)
+        }
+        if (error as NSError).code != NSURLErrorCancelled {
+            NSAlert(error: error).beginSheetModal(for: window)
+        }
     }
 
     func command(_ id: String) {
         // Only fixed menu identifiers are passed here.
-        web.evaluateJavaScript("if (!document.querySelector('dialog[open]')) document.getElementById('\(id)')?.click(); true")
+        web.evaluateJavaScript(
+            "if (!document.querySelector('dialog[open]')) document.getElementById('\(id)')?.click(); true")
         window.makeFirstResponder(web)
     }
 }

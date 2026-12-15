@@ -1,175 +1,601 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#101014"><title>Tap4K · Beatmap editor</title>
-  <link rel="icon" href="./assets/mark.svg"><link rel="stylesheet" href="./style.css">
-</head>
-<body>
-<header class="top">
-  <nav class="segments" aria-label="Game mode">
-    <button id="editorTab" class="tab active">Edit</button><button id="playTab" class="tab">Play</button>
-  </nav>
-  <div class="topend">
-    <span class="save"><b></b><span id="saveText">Local beatmap</span></span>
-    <button id="importBtn" class="btn"><i data-i="upload"></i>Import</button>
-    <button id="exportBtn" class="btn"><i data-i="download"></i>Export</button>
-    <button class="iconBtn" id="settings" title="Settings" aria-label="Settings"><i data-i="settings"></i></button>
-  </div>
-</header>
-<section id="songSelect" aria-label="Song library" hidden>
-  <img id="selectBackdrop" class="select-backdrop" aria-hidden="true" alt=""><div class="select-wash"></div>
-  <div class="select-columns">
-    <section id="songHero" aria-label="Selected beatmap">
-      <div class="art-frame"><img id="songArt" alt="Selected beatmap artwork"><button id="songCoverEdit" class="art-edit metadata-edit" aria-label="Edit song cover" title="Edit song cover"><i data-i="pencil"></i></button><span class="key-mode"><i data-i="columns"></i>4K</span></div>
-      <div class="song-credits"><span id="selectArtist"></span><div class="editable-title"><h1 id="selectTitle"></h1><button id="songTitleEdit" class="metadata-edit" title="Edit song title" aria-label="Edit song title"><i data-i="pencil"></i></button></div><p><b id="selectVersion" title="Base 4K star rating"></b><span id="selectMapper"></span></p></div>
-      <label id="difficultyPicker" hidden>Difficulty<select id="songDifficulty"></select></label>
-      <div class="map-stats"><span><i data-i="pulse"></i><b id="selectTempo"></b></span><span><i data-i="clock"></i><b id="selectLength"></b></span><span><i data-i="noteCount"></i><b id="selectNotes"></b></span></div>
-      <button id="songScores" disabled type="button" aria-haspopup="dialog" title="View previous plays">
-        <span class="best-heading"><strong>Personal bests</strong><span><span id="playCount"></span> <span aria-hidden="true">›</span></span></span>
-        <span class="best-metrics">
-          <span><small>Score</small><b id="bestScore">—</b></span>
-          <span><small>Accuracy</small><b id="bestAccuracy">—</b></span>
-          <span><small>Max combo</small><b id="bestCombo">—</b></span>
-        </span>
-      </button>
-      <div class="launch-actions"><button id="songPlay"><i data-i="play"></i>Play</button><button id="songEdit"><i data-i="mapEdit"></i>Edit</button><button id="songPreview" title="Preview audio" aria-label="Preview audio"><i data-i="headphones"></i></button></div>
-      <div class="song-management"><button id="createDifficulty" type="button">New beatmap</button><button id="duplicateDifficulty" type="button">Duplicate beatmap</button><button id="deleteDifficulty" type="button">Delete beatmap</button><button id="deleteSong" type="button">Delete song</button></div>
-    </section>
-    <section class="song-browser" aria-label="Beatmaps"><label class="song-search"><i data-i="search"></i><input type="search" id="songSearch" aria-label="Search beatmaps" placeholder="Search beatmaps"></label><div id="songList" aria-label="Beatmap list"></div><p id="songEmpty" hidden>No matching beatmaps.</p><div class="browser-footer"><span id="songCount"></span><button id="songImport"><i data-i="importSong"></i><span class="import-play">Import beatmap</span><span class="import-edit">Import beatmap or audio</span></button></div></section>
-  </div>
-</section>
-<main>
-  <section class="track" aria-label="Current beatmap">
-    <div class="track-art"><img class="cover" id="cover" src="./assets/cover.svg" alt="Beatmap background"><button id="trackCoverEdit" class="art-edit metadata-edit" aria-label="Edit song cover" title="Edit song cover"><i data-i="pencil"></i></button></div>
-    <div class="trackinfo"><div class="trackmode" id="pageTitle">4K / Beatmap editor</div>
-      <div class="editable-title"><h1 id="trackTitle">Violet Horizon</h1><button id="editorTitleEdit" class="metadata-edit" title="Edit song title" aria-label="Edit song title"><i data-i="pencil"></i></button></div><div class="artist"><span id="artist">Tap4K</span> <span class="difficulty" id="difficulty"></span></div>
-    </div>
-    <div class="wavewrap"><div class="wavehead"><span>Timeline</span><strong><span id="wTime">00:15</span><em> / </em><span id="wEnd">01:00</span></strong></div>
-      <canvas id="wave" aria-label="Song timeline" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="60" aria-valuenow="15"></canvas>
-      <div class="waveaxis" id="waveAxis"></div>
-    </div>
-    <div class="track-options"><span class="signature">Time signature <output id="activeMeter">4/4</output></span>
-      <div id="rateBar" class="segments" role="group" aria-label="Playback rate" title="Playback rate"></div>
-    </div>
-  </section>
-  <div class="workspace">
-    <section class="highway panel">
-      <div class="panelhead">
-        <h2 id="highTitle">Note chart</h2><span id="noteCounts"></span>
-
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#101014" />
+    <title>Tap4K · Beatmap editor</title>
+    <link rel="icon" href="./assets/mark.svg" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="top">
+      <nav class="segments" aria-label="Game mode">
+        <button id="editorTab" class="tab active">Edit</button><button id="playTab" class="tab">Play</button>
+      </nav>
+      <div class="topend">
+        <span class="save"><b></b><span id="saveText">Local beatmap</span></span>
+        <button id="importBtn" class="btn"><i data-i="upload"></i>Import</button>
+        <button id="exportBtn" class="btn"><i data-i="download"></i>Export</button>
+        <button class="iconBtn" id="settings" title="Settings" aria-label="Settings">
+          <i data-i="settings"></i>
+        </button>
       </div>
-      <div class="stage"><canvas id="laneBed" aria-hidden="true"></canvas><canvas id="grid" tabindex="0" aria-label="Four-key playfield"></canvas>
-        <button type="button" id="skipIntro" hidden>Skip intro <kbd>Space</kbd></button>
-        <div id="hud" class="hud" hidden><strong id="hudScore">0000000</strong><span id="hudAccuracy">100.00%</span></div>
-        <div class="judgement"><div id="feedback"></div><div id="combo"></div></div>
-        <div class="keyrow" id="keyrow"></div>
-        <span id="fps" aria-label="Rendered frames per second" hidden>— FPS</span>
-      </div>
-      <div id="errorMeter" class="error-meter" hidden>
-        <span aria-hidden="true">Early</span>
-        <svg viewBox="0 0 240 22" role="img" aria-label="Hit error meter" width="240" height="22">
-          <title id="errorSummary">Hit error meter. Centre is on time.</title>
-          <g id="errorBands"></g>
-          <path d="M120 7v13" stroke="#d8d4df"/>
-          <g id="errorTicks"></g>
-          <path id="errorMean" d="M-4 1h8L0 6Z" fill="#fff" visibility="hidden"/>
-        </svg>
-        <span aria-hidden="true">Late</span>
-      </div>
-      <div class="song-progress">
-        <canvas id="strainGraph" role="img" aria-label="Relative difficulty in three-second sections" title="Relative difficulty · 3-second average"></canvas>
-        <b id="songProgress"></b><input type="range" id="songSeek" aria-label="Song position" min="0" max="60000" step="1" value="0">
-      </div>
-      <div class="transport">
-        <button class="iconBtn" id="rewind" aria-label="Return to start" title="Return to start"><i data-i="back"></i></button>
-        <button class="btn play" id="play"><i data-i="play"></i><span>Play</span></button>
-        <button class="btn record" id="record"><i data-i="record"></i><span>Record</span></button>
-        <label id="overwriteControl" class="check" title="Replace existing notes as the recording cursor passes them."><input id="overwrite" type="checkbox" role="switch">Overwrite</label>
-        <button id="saveBeatmap" class="btn" title="Save this difficulty and return to song select" hidden><i data-i="saveMap"></i>Save &amp; return</button>
-        <span id="modechip" hidden></span><span class="transportTime" id="preciseTime">00:15.000</span>
-        <button class="iconBtn metro" id="metro" aria-label="Toggle metronome" aria-pressed="false" title="Metronome"><i data-i="metro"></i></button>
-      </div>
-    </section>
-    <aside id="editorControls">
-      <section class="panel inspector">
-        <div class="panelhead"><h2>Timing</h2><button id="timingMore" class="textIcon" title="Edit timing points" aria-label="Edit timing points"><i data-i="sliders"></i></button></div>
-        <div class="inspectBody">
-          <section class="inspector-group" aria-label="Timing">
-            <div class="timing-actions"><button id="editorTrim" type="button" hidden>Trim audio</button><button id="editorDetect" type="button">Detect BPM</button><button id="testBpm" aria-pressed="false" type="button">Test BPM</button></div>
-            <div class="pair"><label>Tempo<div class="numberbox"><input id="bpm" type="number" step=".01" min="15" max="999" value="128"><small>BPM</small></div></label>
-              <label>Beatmap offset<div class="numberbox"><input id="offset" type="number" step="1" value="0"><small>ms</small></div></label></div>
-            <div id="timingNudges" hidden><button data-nudge="bpm" data-step="-1">−1 BPM</button><button data-nudge="bpm" data-step="1">+1 BPM</button><button data-nudge="offset" data-step="-5">−5 ms</button><button data-nudge="offset" data-step="5">+5 ms</button></div>
-            <div class="fieldHeading">Timing points</div><div id="pointNav" aria-label="Seek to timing point"></div>
-          </section>
-          <section class="inspector-group" aria-label="Beat snap">
-            <div class="switchrow"><label for="smart">Adaptive beat snap</label><button id="smart" role="switch" aria-checked="true" aria-label="Adaptive beat snap" class="switch on"><b></b></button></div>
-            <label class="gridlabel" for="division">Beat snap divisor</label><select id="division"></select>
-          </section>
-          <section class="inspector-group" aria-label="Note editing">
-            <h3>Note editing</h3>
-            <div class="tools" id="toolset">
-              <button class="tool active" data-tool="select" aria-label="Select and move notes" title="Select (V)"><i data-i="cursor"></i></button>
-              <button class="tool" data-tool="range" aria-label="Select a section" title="Select a section on the grid or timeline (Shift-drag)"><i data-i="range"></i></button>
-              <button class="tool" data-tool="draw" aria-label="Draw notes" title="Place notes (B)"><i data-i="pencil"></i></button>
-              <button class="tool" data-tool="erase" aria-label="Erase notes" title="Erase notes (E)"><i data-i="eraser"></i></button>
-              <b></b><button class="tool" id="undo" title="Undo" aria-label="Undo"><i data-i="undo"></i></button>
-              <button class="tool" id="redo" title="Redo" aria-label="Redo"><i data-i="redo"></i></button>
+    </header>
+    <section id="songSelect" aria-label="Song library" hidden>
+      <img id="selectBackdrop" class="select-backdrop" aria-hidden="true" alt="" />
+      <div class="select-wash"></div>
+      <div class="select-columns">
+        <div class="song-overview">
+          <div class="segments dock-modes" role="group" aria-label="Play or edit">
+            <button id="dockPlay" aria-pressed="true"><i data-i="play"></i><span>Play</span></button>
+            <button id="dockEdit" aria-pressed="false"><i data-i="mapEdit"></i><span>Edit</span></button>
+          </div>
+          <section id="songHero" aria-label="Selected beatmap">
+            <div class="art-frame">
+              <img id="songArt" alt="Selected beatmap artwork" /><button
+                id="songCoverEdit"
+                class="art-edit metadata-edit"
+                aria-label="Edit song cover"
+                title="Edit song cover"
+              >
+                <i data-i="pencil"></i></button
+              ><span class="key-mode">4K</span>
             </div>
-            <div class="switchrow">
-              <label for="highlightLine">Highlight line</label>
-              <button id="highlightLine" role="switch" aria-label="Highlight line" title="Select every note starting or ending on the clicked line" aria-checked="false" class="switch"><b></b></button>
-            </div>
-            <div id="sectionEdit" hidden><span id="sectionInfo" role="status"></span><div id="sectionMoves">
-              <button id="earlierBeat" title="Move selection one beat earlier">−1 beat</button>
-              <button id="laterBeat" title="Move selection one beat later">+1 beat</button>
-              <button id="placeSection">Place on grid</button><button id="clearSection">Clear</button>
-            </div></div>
-            <div id="alignment" hidden>
-              <button id="alignSection" title="Align (A)" aria-keyshortcuts="A" aria-pressed="false" aria-controls="alignGrid">Align</button>
-              <div id="alignGrid" hidden>
-                <span id="alignHint" role="status"></span>
-                <select id="alignDivision" aria-label="Alignment note value"></select>
-                <button id="applyQuantize" type="button">Snap selection</button>
+            <div class="song-credits">
+              <div class="artist-credit">
+                <span id="selectArtist"></span
+                ><button
+                  id="songArtistEdit"
+                  type="button"
+                  class="metadata-edit"
+                  title="Edit artist"
+                  aria-label="Edit artist"
+                >
+                  <i data-i="pencil"></i>
+                </button>
               </div>
+              <div class="editable-title">
+                <h1 id="selectTitle"></h1>
+                <button
+                  id="songTitleEdit"
+                  class="metadata-edit"
+                  title="Edit song title"
+                  aria-label="Edit song title"
+                >
+                  <i data-i="pencil"></i>
+                </button>
+              </div>
+              <p><b id="selectVersion" title="Base 4K star rating"></b><span id="selectMapper"></span></p>
             </div>
-          </section>
-          <section class="inspector-group" aria-label="Suggestions">
-            <h3>Suggestions</h3>
-            <button id="reviewChart" class="btn" type="button" hidden>Beatmap review</button>
-            <div class="switchrow suggestion-switch">
-              <label for="suggestAlign">Alignment</label>
-              <label class="tolerance" title="Maximum time spread for a chord" hidden><input id="alignmentTolerance" aria-label="Alignment tolerance in milliseconds" type="number" min="0" max="1000" step="1"> ms</label>
-              <button id="suggestAlign" role="switch" aria-label="Alignment suggestions" aria-controls="suggestionList" aria-checked="false" class="switch"><b></b></button>
+            <div id="difficultyPicker" hidden>
+              <label for="songDifficulty">Difficulty</label
+              ><select id="songDifficulty"></select
+              ><button
+                id="songDifficultyEdit"
+                class="metadata-edit"
+                title="Rename difficulty"
+                aria-label="Rename difficulty"
+              >
+                <i data-i="pencil"></i>
+              </button>
             </div>
-            <div id="suggestionList" aria-label="Suggested chords" hidden></div>
-            <div class="switchrow suggestion-switch">
-              <label for="suggestSpacing">Spacing</label>
-              <label class="tolerance" title="Maximum deviation from the suggested interval for each consecutive row gap" hidden><input id="spacingTolerance" aria-label="Spacing tolerance in milliseconds" type="number" min="0" max="1000" step="1"> ms</label>
-              <button id="suggestSpacing" role="switch" aria-label="Spacing suggestions" aria-controls="spacingList" aria-checked="false" class="switch"><b></b></button>
+            <div class="map-stats">
+              <span><i data-i="pulse"></i><b id="selectTempo"></b></span
+              ><span><i data-i="clock"></i><b id="selectLength"></b></span
+              ><span><i data-i="noteCount"></i><b id="selectNotes"></b></span>
             </div>
-            <div id="spacingList" aria-label="Suggested note spacing" hidden></div>
-          </section>
-          <section class="inspector-group" aria-label="Scroll speed">
-            <div class="switchrow speed"><label for="speed">Scroll speed</label><output id="speedRead">1.0×</output></div>
-            <input id="speed" aria-label="Scroll speed" class="range" type="range" min=".5" max="3" step=".1" value="1">
+            <button id="songScores" disabled type="button" aria-haspopup="dialog" title="View previous plays">
+              <span class="best-heading"
+                ><strong>Personal bests</strong
+                ><span><span id="playCount"></span> <span aria-hidden="true">›</span></span></span
+              >
+              <span class="best-metrics">
+                <span><small>Score</small><b id="bestScore">—</b></span>
+                <span><small>Accuracy</small><b id="bestAccuracy">—</b></span>
+                <span><small>Max combo</small><b id="bestCombo">—</b></span>
+              </span>
+            </button>
+            <div class="launch-actions">
+              <button id="songPlay"><i data-i="play"></i>Play</button
+              ><button id="songEdit"><i data-i="mapEdit"></i>Edit</button
+              ><button id="songPreview" title="Preview audio" aria-label="Preview audio">
+                <i data-i="headphones"></i>
+              </button>
+            </div>
+            <div class="song-management">
+              <button id="createDifficulty" type="button">New beatmap</button
+              ><button id="duplicateDifficulty" type="button">Duplicate beatmap</button
+              ><button id="deleteDifficulty" type="button">Delete beatmap</button
+              ><button id="deleteSong" type="button">Delete song</button>
+            </div>
           </section>
         </div>
+        <section class="song-browser" aria-label="Beatmaps">
+          <div class="song-tools">
+            <label class="song-search"
+              ><i data-i="search"></i
+              ><input
+                type="search"
+                id="songSearch"
+                aria-label="Search beatmaps"
+                placeholder="Search beatmaps"
+            /></label>
+            <div class="song-sort">
+              <label for="songSort">Sort</label
+              ><select id="songSort" aria-label="Sort beatmaps">
+                <option value="beatmap">Beatmap</option>
+                <option value="difficulty">Difficulty</option>
+                <option value="alphabetical">Alphabetical</option>
+                <option value="date">Date added</option>
+              </select>
+            </div>
+          </div>
+          <div id="songList" aria-label="Beatmap list"></div>
+          <p id="songEmpty" hidden>No matching beatmaps.</p>
+          <div class="browser-footer">
+            <span id="songCount"></span
+            ><button id="songImport">
+              <i data-i="importSong"></i><span class="import-play">Import beatmap</span
+              ><span class="import-edit">Import beatmap or audio</span>
+            </button>
+          </div>
+        </section>
+      </div>
+    </section>
+    <main>
+      <section class="track" aria-label="Current beatmap">
+        <div class="track-art">
+          <img class="cover" id="cover" src="./assets/cover.svg" alt="Beatmap background" /><button
+            id="trackCoverEdit"
+            class="art-edit metadata-edit"
+            aria-label="Edit song cover"
+            title="Edit song cover"
+          >
+            <i data-i="pencil"></i>
+          </button>
+        </div>
+        <div class="trackinfo">
+          <div class="trackmode" id="pageTitle">4K / Beatmap editor</div>
+          <div class="editable-title">
+            <h1 id="trackTitle">Violet Horizon</h1>
+            <button
+              id="editorTitleEdit"
+              class="metadata-edit"
+              title="Edit song title"
+              aria-label="Edit song title"
+            >
+              <i data-i="pencil"></i>
+            </button>
+          </div>
+          <div class="artist">
+            <span class="artist-credit"
+              ><span id="artist">Tap4K</span
+              ><button
+                id="editorArtistEdit"
+                type="button"
+                class="metadata-edit"
+                title="Edit artist"
+                aria-label="Edit artist"
+              >
+                <i data-i="pencil"></i></button
+            ></span>
+            <span class="difficulty-credit"
+              ><span class="difficulty" id="difficulty"></span
+              ><button
+                id="editorDifficultyEdit"
+                class="metadata-edit"
+                title="Rename difficulty"
+                aria-label="Rename difficulty"
+              >
+                <i data-i="pencil"></i></button
+            ></span>
+          </div>
+        </div>
+        <div class="wavewrap">
+          <div class="wavehead">
+            <span>Timeline</span
+            ><strong><span id="wTime">00:15</span><em> / </em><span id="wEnd">01:00</span></strong>
+          </div>
+          <canvas
+            id="wave"
+            aria-label="Song timeline"
+            role="slider"
+            tabindex="0"
+            aria-valuemin="0"
+            aria-valuemax="60"
+            aria-valuenow="15"
+          ></canvas>
+          <div class="waveaxis" id="waveAxis"></div>
+        </div>
+        <div class="track-options">
+          <span class="signature">Time signature <output id="activeMeter">4/4</output></span>
+          <div
+            id="rateBar"
+            class="segments"
+            role="group"
+            aria-label="Playback rate"
+            title="Playback rate"
+          ></div>
+        </div>
       </section>
-    </aside>
-  </div>
-  <footer><div><span><kbd>Space</kbd> Play / pause</span><span><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Keys</span></div><button id="shortcuts"><i data-i="keyboard"></i> Controls</button></footer>
-</main>
-<nav id="gameDock" aria-label="Game controls" hidden>
-  <button id="dockSongs"><i data-i="songStack"></i><span>Song select</span></button>
-  <div class="segments dock-modes"><button id="dockPlay" aria-pressed="true"><i data-i="play"></i><span>Play mode</span></button>
-  <button id="dockEdit" aria-pressed="false"><i data-i="mapEdit"></i><span>Edit mode</span></button></div>
-  <span class="dock-space"></span>
-  <button id="dockImport" title="Import (⌘O)" aria-label="Import"><i data-i="importSong"></i></button>
-  <button id="dockExport" title="Export beatmap (⌘S)" aria-label="Export beatmap"><i data-i="exportSong"></i></button>
-  <button id="dockSettings" title="Settings (⌘,)" aria-label="Settings"><i data-i="mix"></i></button>
-</nav>
-<dialog id="dialog" aria-labelledby="dialogTitle"><div class="dialoghead"><h2 id="dialogTitle"></h2><div id="scoreSort" class="segments" role="group" aria-label="Sort local scores"><button id="sortScore" type="button">Score</button><button id="sortDate" type="button">Date completed</button></div><button class="iconBtn" id="closeDialog" aria-label="Close dialog"><i data-i="close"></i></button></div><div id="dialogBody"></div></dialog>
-<input hidden id="audioInput" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a"><div id="toast" role="status"></div><input hidden multiple id="fileInput" type="file" accept=".mp3,.wav,.ogg,.m4a,.osu,.osz,audio/*">
-<script src="./lib/jszip.min.js"></script><script type="module" src="./app.js"></script>
-</body></html>
+      <div class="workspace">
+        <section class="highway panel">
+          <div class="panelhead">
+            <h2 id="highTitle">Note chart</h2>
+            <span id="noteCounts"></span>
+            <div id="editExtras">
+              <section class="chart-block">
+                <div class="chart-line">
+                  <button id="loopToggle" aria-pressed="false" title="Loop selection or saved A–B range (L)">
+                    <i data-i="loop"></i>Loop
+                  </button>
+                  <button id="loopSelection" title="Use highlighted range">Use selection</button
+                  ><button id="loopClear" hidden title="Clear loop" aria-label="Clear loop">
+                    <i data-i="close"></i>
+                  </button>
+                </div>
+                <div class="loop-marks">
+                  <button id="loopA" title="Set loop start at playhead ([)">A <time>Set start</time></button
+                  ><button id="loopB" title="Set loop end at playhead (])">B <time>Set end</time></button>
+                </div>
+              </section>
+              <section class="chart-block">
+                <div class="chart-line">
+                  <h3><i data-i="bookmark"></i>Bookmarks</h3>
+                  <button id="addBookmark" title="Bookmark playhead (M)">+ Add</button>
+                </div>
+                <div id="bookmarks"></div>
+              </section>
+              <section class="chart-block">
+                <div class="chart-line">
+                  <button id="versions"><i data-i="versions"></i>Revisions</button
+                  ><button id="compare" title="Overlay the previous chart" aria-pressed="false">
+                    <i data-i="compare"></i>Ghost
+                  </button>
+                </div>
+                <div id="compareLabel" hidden></div>
+              </section>
+            </div>
+          </div>
+          <div class="stage">
+            <canvas id="laneBed" aria-hidden="true"></canvas
+            ><canvas id="grid" tabindex="0" aria-label="Four-key playfield"></canvas>
+            <button type="button" id="skipIntro" hidden>Skip intro <kbd>Space</kbd></button>
+            <div id="hud" class="hud" hidden>
+              <strong id="hudScore">0000000</strong><span id="hudAccuracy">100.00%</span>
+            </div>
+            <div class="judgement">
+              <div id="feedback"></div>
+              <div id="combo"></div>
+            </div>
+            <div class="keyrow" id="keyrow"></div>
+            <span id="fps" aria-label="Rendered frames per second" hidden>— FPS</span>
+          </div>
+          <div id="errorMeter" class="error-meter" hidden>
+            <span aria-hidden="true">Early</span>
+            <svg viewBox="0 0 240 22" role="img" aria-label="Hit error meter" width="240" height="22">
+              <title id="errorSummary">Hit error meter. Centre is on time.</title>
+              <g id="errorBands"></g>
+              <path d="M120 7v13" stroke="#d8d4df" />
+              <g id="errorTicks"></g>
+              <path id="errorMean" d="M-4 1h8L0 6Z" fill="#fff" visibility="hidden" />
+            </svg>
+            <span aria-hidden="true">Late</span>
+          </div>
+          <div class="song-progress">
+            <canvas
+              id="strainGraph"
+              role="img"
+              aria-label="Relative difficulty in three-second sections"
+              title="Relative difficulty · 3-second average"
+            ></canvas>
+            <b id="songProgress"></b
+            ><input
+              type="range"
+              id="songSeek"
+              aria-label="Song position"
+              min="0"
+              max="60000"
+              step="1"
+              value="0"
+            />
+          </div>
+          <div class="transport">
+            <button class="iconBtn" id="rewind" aria-label="Return to start" title="Return to start">
+              <i data-i="back"></i>
+            </button>
+            <button class="btn play" id="play"><i data-i="play"></i><span>Play</span></button>
+            <button class="btn record" id="record"><i data-i="record"></i><span>Record</span></button>
+            <label
+              id="overwriteControl"
+              class="check"
+              title="Replace existing notes as the recording cursor passes them."
+              ><input id="overwrite" type="checkbox" role="switch" />Overwrite</label
+            >
+            <button
+              id="saveBeatmap"
+              class="btn"
+              title="Save this difficulty and return to song select (Esc)"
+              aria-keyshortcuts="Escape"
+              hidden
+            >
+              <i data-i="saveMap"></i>Save &amp; return
+            </button>
+            <span id="modechip" hidden></span><span class="transportTime" id="preciseTime">00:15.000</span>
+            <button
+              class="iconBtn metro"
+              id="metro"
+              aria-label="Toggle metronome"
+              aria-pressed="false"
+              title="Metronome"
+            >
+              <i data-i="metro"></i>
+            </button>
+          </div>
+        </section>
+        <aside id="editorControls">
+          <section class="panel inspector">
+            <div class="panelhead">
+              <h2>Timing</h2>
+              <button
+                id="timingMore"
+                class="textIcon"
+                title="Edit timing points"
+                aria-label="Edit timing points"
+              >
+                <i data-i="sliders"></i>
+              </button>
+            </div>
+            <div class="inspectBody">
+              <section class="inspector-group" aria-label="Timing">
+                <div class="timing-actions">
+                  <button id="editorTrim" type="button" hidden>Trim audio</button
+                  ><button id="editorDetect" type="button">Detect BPM</button
+                  ><button id="testBpm" aria-pressed="false" type="button">Test BPM</button>
+                </div>
+                <div class="pair">
+                  <label
+                    >Tempo
+                    <div class="numberbox">
+                      <input id="bpm" type="number" step=".01" min="15" max="999" value="128" /><small
+                        >BPM</small
+                      >
+                    </div></label
+                  >
+                  <label
+                    >Beatmap offset
+                    <div class="numberbox">
+                      <input id="offset" type="number" step="1" value="0" /><small>ms</small>
+                    </div></label
+                  >
+                </div>
+                <div id="timingNudges" hidden>
+                  <button data-nudge="bpm" data-step="-1">−1 BPM</button
+                  ><button data-nudge="bpm" data-step="1">+1 BPM</button
+                  ><button data-nudge="offset" data-step="-5">−5 ms</button
+                  ><button data-nudge="offset" data-step="5">+5 ms</button>
+                </div>
+                <div class="fieldHeading">Timing points</div>
+                <div id="pointNav" aria-label="Seek to timing point"></div>
+              </section>
+              <section class="inspector-group" aria-label="Beat snap">
+                <div class="switchrow">
+                  <label for="smart">Adaptive beat snap</label
+                  ><button
+                    id="smart"
+                    role="switch"
+                    aria-checked="true"
+                    aria-label="Adaptive beat snap"
+                    class="switch on"
+                  >
+                    <b></b>
+                  </button>
+                </div>
+                <label class="gridlabel" for="division">Beat snap divisor</label
+                ><select id="division"></select>
+              </section>
+              <section class="inspector-group" aria-label="Note editing">
+                <h3>Note editing</h3>
+                <div class="tools" id="toolset">
+                  <button
+                    class="tool active"
+                    data-tool="select"
+                    aria-label="Select and move notes"
+                    title="Select (V)"
+                  >
+                    <i data-i="cursor"></i>
+                  </button>
+                  <button
+                    class="tool"
+                    data-tool="range"
+                    aria-label="Select a section"
+                    title="Select a section on the grid or timeline (Shift-drag)"
+                  >
+                    <i data-i="range"></i>
+                  </button>
+                  <button
+                    class="tool"
+                    data-tool="draw"
+                    aria-label="Draw notes"
+                    title="Draw or move notes (B)"
+                  >
+                    <i data-i="pencil"></i>
+                  </button>
+                  <button class="tool" data-tool="erase" aria-label="Erase notes" title="Erase notes (E)">
+                    <i data-i="eraser"></i>
+                  </button>
+                  <b></b
+                  ><button class="tool" id="undo" title="Undo" aria-label="Undo">
+                    <i data-i="undo"></i>
+                  </button>
+                  <button class="tool" id="redo" title="Redo" aria-label="Redo"><i data-i="redo"></i></button>
+                </div>
+                <div id="patternTools">
+                  <button
+                    id="lockTiming"
+                    title="Protect selection from snap, suggestions and AI review (T)"
+                    aria-pressed="false"
+                  >
+                    <i data-i="lock"></i><span>Lock timing</span>
+                  </button>
+                  <button id="copyPattern" title="Copy pattern (⌘C)"><i data-i="copy"></i>Copy</button>
+                  <button id="pastePattern" title="Paste at playhead (⌘V)">
+                    <i data-i="paste"></i>Paste
+                  </button>
+                  <button id="mirrorPattern" title="Mirror selected lanes (H)">
+                    <i data-i="mirror"></i>Mirror
+                  </button>
+                  <button id="pasteMirror" title="Paste mirrored at playhead (⌘⇧V)">Paste mirrored</button>
+                </div>
+                <div class="switchrow">
+                  <label for="highlightLine">Highlight line</label>
+                  <button
+                    id="highlightLine"
+                    role="switch"
+                    aria-label="Highlight line"
+                    title="Select every note starting or ending on the clicked line"
+                    aria-checked="false"
+                    class="switch"
+                  >
+                    <b></b>
+                  </button>
+                </div>
+                <div id="sectionEdit" hidden>
+                  <span id="sectionInfo" role="status"></span>
+                  <div id="sectionMoves">
+                    <button id="earlierBeat" title="Move selection one beat earlier">−1 beat</button>
+                    <button id="laterBeat" title="Move selection one beat later">+1 beat</button>
+                    <button id="placeSection">Place on grid</button><button id="clearSection">Clear</button>
+                  </div>
+                </div>
+                <div id="alignment" hidden>
+                  <button
+                    id="alignSection"
+                    title="Align (A)"
+                    aria-keyshortcuts="A"
+                    aria-pressed="false"
+                    aria-controls="alignGrid"
+                  >
+                    Align
+                  </button>
+                  <div id="alignGrid" hidden>
+                    <span id="alignHint" role="status"></span>
+                    <select id="alignDivision" aria-label="Alignment note value"></select>
+                    <button id="applyQuantize" type="button">Snap selection</button>
+                  </div>
+                </div>
+              </section>
+              <section class="inspector-group" aria-label="Suggestions">
+                <div class="suggestions-heading">
+                  <h3>Suggestions</h3>
+                  <button id="reviewChart" class="btn" type="button" hidden>Beatmap review</button>
+                </div>
+                <div class="switchrow suggestion-switch">
+                  <label for="suggestAlign">Alignment</label>
+                  <label class="tolerance" title="Maximum time spread for a chord" hidden
+                    ><input
+                      id="alignmentTolerance"
+                      aria-label="Alignment tolerance in milliseconds"
+                      type="number"
+                      min="0"
+                      max="1000"
+                      step="1"
+                    />
+                    ms</label
+                  >
+                  <button
+                    id="suggestAlign"
+                    role="switch"
+                    aria-label="Alignment suggestions"
+                    aria-controls="suggestionList"
+                    aria-checked="false"
+                    class="switch"
+                  >
+                    <b></b>
+                  </button>
+                </div>
+                <div id="suggestionList" aria-label="Suggested chords" hidden></div>
+                <div class="switchrow suggestion-switch">
+                  <label for="suggestSpacing">Spacing</label>
+                  <label
+                    class="tolerance"
+                    title="Maximum deviation from the suggested interval for each consecutive row gap"
+                    hidden
+                    ><input
+                      id="spacingTolerance"
+                      aria-label="Spacing tolerance in milliseconds"
+                      type="number"
+                      min="0"
+                      max="1000"
+                      step="1"
+                    />
+                    ms</label
+                  >
+                  <button
+                    id="suggestSpacing"
+                    role="switch"
+                    aria-label="Spacing suggestions"
+                    aria-controls="spacingList"
+                    aria-checked="false"
+                    class="switch"
+                  >
+                    <b></b>
+                  </button>
+                </div>
+                <div id="spacingList" aria-label="Suggested note spacing" hidden></div>
+              </section>
+              <section class="inspector-group" aria-label="Scroll speed">
+                <div class="switchrow speed">
+                  <label for="speed">Scroll speed</label><output id="speedRead">1.0×</output>
+                </div>
+                <input
+                  id="speed"
+                  aria-label="Scroll speed"
+                  class="range"
+                  type="range"
+                  min=".5"
+                  max="3"
+                  step=".1"
+                  value="1"
+                />
+              </section>
+            </div>
+          </section>
+        </aside>
+      </div>
+      <footer>
+        <div>
+          <span><kbd>Space</kbd> Play / pause</span
+          ><span><kbd>D</kbd><kbd>F</kbd><kbd>J</kbd><kbd>K</kbd> Keys</span>
+        </div>
+        <button id="shortcuts"><i data-i="keyboard"></i> Controls</button>
+      </footer>
+    </main>
+    <nav id="gameDock" aria-label="Game controls" hidden>
+      <button id="dockSongs"><i data-i="songStack"></i><span>Song select</span></button>
+      <span class="dock-space"></span>
+      <button id="dockImport" title="Import (⌘O)" aria-label="Import"><i data-i="importSong"></i></button>
+      <button id="dockExport" title="Export beatmap (⌘S)" aria-label="Export beatmap">
+        <i data-i="exportSong"></i>
+      </button>
+      <button id="dockSettings" title="Settings (⌘,)" aria-label="Settings"><i data-i="settings"></i></button>
+    </nav>
+    <dialog id="dialog" aria-labelledby="dialogTitle">
+      <div class="dialoghead">
+        <h2 id="dialogTitle"></h2>
+        <div id="scoreSort" class="segments" role="group" aria-label="Sort local scores">
+          <button id="sortScore" type="button">Score</button
+          ><button id="sortDate" type="button">Date completed</button>
+        </div>
+        <button class="iconBtn" id="closeDialog" aria-label="Close dialog"><i data-i="close"></i></button>
+      </div>
+      <div id="dialogBody"></div>
+    </dialog>
+    <input hidden id="audioInput" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a" />
+    <div id="toast" role="status"></div>
+    <input hidden multiple id="fileInput" type="file" accept=".mp3,.wav,.ogg,.m4a,.osu,.osz,audio/*" />
+    <script src="./lib/jszip.min.js"></script>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

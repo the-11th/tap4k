@@ -38,15 +38,15 @@ export class HitErrorMeter {
     const average = this.recent.reduce((sum, e) => sum + e, 0) / this.recent.length;
     this.mean.setAttribute('transform', 'translate(' + this.position(average) + ' 0)');
     this.mean.setAttribute('visibility', 'visible');
-    this.summary.textContent = 'Hit error ' + Math.round(error) + ' ms. Recent average ' +
-        Math.round(average) + ' ms.';
+    this.summary.textContent =
+      'Hit error ' + Math.round(error) + ' ms. Recent average ' + Math.round(average) + ' ms.';
     const tick = document.createElementNS('http://www.w3.org/2000/svg', 'line');
     const x = this.position(error);
     tick.setAttribute('x1', x);
     tick.setAttribute('x2', x);
     tick.setAttribute('y1', 8);
     tick.setAttribute('y2', 19);
-    tick.addEventListener('animationend', () => tick.remove(), {once: true});
+    tick.addEventListener('animationend', () => tick.remove(), { once: true });
     if (this.ticks.childElementCount >= 64) this.ticks.firstElementChild.remove();
     this.ticks.append(tick);
   }
